@@ -119,6 +119,11 @@ public sealed class CailsAppBuilder
         }
 
         Services.AddSingleton(sp => sp.GetRequiredService<IPlatformHost>().Dispatcher);
+        Services.AddSingleton(sp => sp.GetRequiredService<IPlatformHost>().Menus);
+        Services.AddSingleton(sp => sp.GetRequiredService<IPlatformHost>().Dialogs);
+        Services.AddSingleton(sp => sp.GetRequiredService<IPlatformHost>().Tray);
+        Services.AddSingleton(sp => sp.GetRequiredService<IPlatformHost>().Clipboard);
+        Services.AddSingleton(sp => sp.GetRequiredService<IPlatformHost>().Screens);
         Services.AddSingleton(sp => new WindowManager(sp.GetRequiredService<IPlatformHost>(), Options.QuitOnLastWindowClosed));
         Services.AddSingleton<IWindowManager>(sp => sp.GetRequiredService<WindowManager>());
 

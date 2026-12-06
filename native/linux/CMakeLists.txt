@@ -11,6 +11,7 @@ pkg_check_modules(WEBKIT2GTK REQUIRED IMPORTED_TARGET webkit2gtk-4.1 gtk+-3.0)
 add_library(cails_linux STATIC
     cails_linux.c
     cails_linux_webview.c
+    cails_linux_desktop.c
 )
 
 target_include_directories(cails_linux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

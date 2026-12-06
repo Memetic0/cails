@@ -15,6 +15,7 @@ public sealed class LinuxUiDispatcher : IUiDispatcher
 
     internal void BindCurrentThread() => Volatile.Write(ref _uiThreadId, Environment.CurrentManagedThreadId);
     internal void MarkLoopStopped() => Volatile.Write(ref _loopStopped, 1);
+    internal bool IsRunning => UiThreadId != 0 && Volatile.Read(ref _loopStopped) == 0;
 
     /// <inheritdoc />
     public int UiThreadId => Volatile.Read(ref _uiThreadId);

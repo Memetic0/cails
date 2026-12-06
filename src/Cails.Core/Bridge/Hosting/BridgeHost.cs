@@ -6,6 +6,7 @@ using Cails.Core.Bridge.Cancellation;
 using Cails.Core.Bridge.Protocol;
 using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.Bridge.Routing;
+using Cails.Core.Desktop;
 using Cails.Core.Events;
 using Cails.Core.Security;
 using Cails.Core.Windowing;
@@ -30,6 +31,7 @@ public sealed class BridgeHost : IBridgeHost
     private readonly IRpcRouter _rpcRouter;
     private readonly IEventBus _eventBus;
     private readonly IActiveCallTracker _activeCalls;
+    private readonly DesktopEventForwarder? _desktopForwarder;
     private readonly ConcurrentDictionary<string, byte> _attachedWindows = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _shutdownCts = new();
     private int _disposed;
@@ -43,7 +45,8 @@ public sealed class BridgeHost : IBridgeHost
         INavigationPolicy navigationPolicy,
         IRpcRouter rpcRouter,
         IEventBus eventBus,
-        IActiveCallTracker activeCalls)
+        IActiveCallTracker activeCalls,
+        DesktopEventForwarder? desktopForwarder = null)
     {
         _windowManager = windowManager ?? throw new ArgumentNullException(nameof(windowManager));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -53,6 +56,7 @@ public sealed class BridgeHost : IBridgeHost
         _rpcRouter = rpcRouter ?? throw new ArgumentNullException(nameof(rpcRouter));
         _eventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
         _activeCalls = activeCalls ?? throw new ArgumentNullException(nameof(activeCalls));
+        _desktopForwarder = desktopForwarder;
 
         _windowManager.WindowCreated += OnWindowCreated;
         _windowManager.WindowClosed += OnWindowClosed;
@@ -73,6 +77,7 @@ public sealed class BridgeHost : IBridgeHost
         }
 
         var webView = window.WebView;
+        _desktopForwarder?.AttachWindow(window);
         if (_dispatcher.CheckAccess())
         {
             webView.AddDocumentStartScript(RuntimeBootstrapScript.GetSource());
@@ -158,5 +163,6 @@ public sealed class BridgeHost : IBridgeHost
         _windowManager.WindowClosed -= OnWindowClosed;
         _shutdownCts.Cancel();
         _shutdownCts.Dispose();
+        _desktopForwarder?.Dispose();
     }
 }

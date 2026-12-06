@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Cails.Platform.Abstractions.Windowing;
 using Cails.Platform.Abstractions.Windowing.Types;
 
 namespace Cails.Platform.Linux.Windowing;
@@ -56,5 +57,19 @@ internal static unsafe class LinuxWindowCallbacks
         }
 
         handle.Free();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static void OnFileDrop(byte* uriListPtr, double x, double y, nint userData)
+    {
+        if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+        {
+            var raw = Marshal.PtrToStringUTF8((nint)uriListPtr) ?? string.Empty;
+            var paths = FileDropUriParser.ParseUriList(raw);
+            if (paths.Count > 0)
+            {
+                win.RaiseFilesDropped(paths, x, y);
+            }
+        }
     }
 }

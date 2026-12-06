@@ -28,20 +28,23 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
 {
     private readonly LinuxUiDispatcher _dispatcher = new();
     private readonly ConcurrentDictionary<string, LinuxWindowHandle> _windows = new(StringComparer.Ordinal);
+    private readonly LinuxMenuService _menus;
     private GCHandle _selfHandle;
     private nint _wkContext;
     private int _exitCode;
+    private int _shutdownRequested;
     private int _disposed;
 
     /// <summary>Initializes a new instance of the <see cref="LinuxPlatformHost"/> class.</summary>
     public LinuxPlatformHost()
     {
         LinuxLibraryResolver.EnsureRegistered();
-        Menus = new LinuxMenuService();
-        Dialogs = new LinuxDialogService();
+        _menus = new LinuxMenuService(_dispatcher, () => _windows.Values);
+        Menus = _menus;
+        Dialogs = new LinuxDialogService(_dispatcher);
         Tray = new LinuxTrayService();
-        Clipboard = new LinuxClipboardService();
-        Screens = new LinuxScreenService();
+        Clipboard = new LinuxClipboardService(_dispatcher);
+        Screens = new LinuxScreenService(_dispatcher);
     }
 
     /// <inheritdoc />
@@ -72,6 +75,7 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
 
     internal void NotifyThemeChanged(WindowTheme theme) => ThemeChanged?.Invoke(this, new ThemeChangedEventArgs(theme));
     internal void NotifySecondInstance(SecondInstanceEventArgs args) => SecondInstanceLaunched?.Invoke(this, args);
+    internal void SetPreferDarkThemeForTest(bool preferDark) { _dispatcher.VerifyAccess(); LinuxDesktopInterop.SetPreferDarkThemeForTest(preferDark ? 1 : 0); }
 
     /// <inheritdoc />
     public IWindowHandle CreateWindow(string windowId, WindowOptions options)
@@ -83,6 +87,7 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
 
         var win = new LinuxWindowHandle(_dispatcher, _wkContext, windowId, options);
         _windows[windowId] = win;
+        _menus.AttachToWindow(win);
         win.Closed += (_, _) => _windows.TryRemove(windowId, out _);
         return win;
     }
@@ -91,8 +96,7 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
     public Task<int> RunAsync(CancellationToken ct = default)
     {
         var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var uiThread = new Thread(() => RunGtkLoop(tcs, ct)) { Name = "Cails.Linux.GtkUiThread", IsBackground = false };
-        uiThread.Start();
+        LinuxGtkThread.Enqueue(() => RunGtkLoop(tcs, ct));
         return tcs.Task;
     }
 
@@ -100,6 +104,7 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
     public void RequestShutdown(int exitCode = 0)
     {
         Volatile.Write(ref _exitCode, exitCode);
+        if (Interlocked.Exchange(ref _shutdownRequested, 1) != 0) { return; }
         _dispatcher.Post(() =>
         {
             var args = new BeforeQuitEventArgs();
@@ -108,6 +113,10 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
             {
                 foreach (var win in _windows.Values.ToArray()) { win.Close(); }
                 LinuxGtkInterop.QuitLoop();
+            }
+            else
+            {
+                Volatile.Write(ref _shutdownRequested, 0);
             }
         });
     }
@@ -126,6 +135,7 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
             _dispatcher.BindCurrentThread();
             _selfHandle = GCHandle.Alloc(this);
             _wkContext = LinuxWebKitInterop.CreateContext(enableSandbox ? 1 : 0, &OnSchemeRequest, GCHandle.ToIntPtr(_selfHandle));
+            LinuxDesktopInterop.WatchTheme(&OnThemeChanged, GCHandle.ToIntPtr(_selfHandle));
 
             using var ctReg = ct.Register(() => RequestShutdown(0));
             _dispatcher.Post(() => Ready?.Invoke(this, EventArgs.Empty));
@@ -136,6 +146,7 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
         catch (Exception ex) { tcs.TrySetException(ex); }
         finally
         {
+            LinuxDesktopInterop.WatchTheme(null, 0);
             if (_wkContext != 0) { LinuxWebKitInterop.DestroyContext(_wkContext); _wkContext = 0; }
             if (_selfHandle.IsAllocated) { _selfHandle.Free(); }
         }
@@ -151,6 +162,12 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
         }
 
         LinuxSchemeRequestBridge.Dispatch(schemeReq, methodPtr, uriPtr, host._windows.Values.FirstOrDefault(), host._dispatcher);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnThemeChanged(int isDark, nint userData)
+    {
+        if (GCHandle.FromIntPtr(userData).Target is LinuxPlatformHost host) { host.NotifyThemeChanged(isDark != 0 ? WindowTheme.Dark : WindowTheme.Light); }
     }
 
     /// <inheritdoc />

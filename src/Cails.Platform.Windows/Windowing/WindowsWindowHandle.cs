@@ -39,6 +39,7 @@ public sealed class WindowsWindowHandle : IWindowHandle
         if (hwnd != 0 && OperatingSystem.IsWindows())
         {
             DwmInterop.SetImmersiveDarkMode(hwnd, options.Theme == WindowTheme.Dark);
+            if (options.EnableFileDrop) { ShellDropInterop.DragAcceptFiles(hwnd, true); }
             if (options.Visible) { User32Interop.ShowWindow(hwnd, 5); }
         }
 
@@ -61,6 +62,7 @@ public sealed class WindowsWindowHandle : IWindowHandle
     public bool AlwaysOnTop { get; private set; }
     /// <inheritdoc />
     public IWebViewHandle WebView => _webView;
+    internal nint NativeHandle => _hwnd;
 
     /// <inheritdoc />
     public event EventHandler<WindowClosingEventArgs>? Closing;

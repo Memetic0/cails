@@ -7,5 +7,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Cails.Platform.Abstractions\Cails.Platform.Abstractions.csproj" />
+    <InternalsVisibleTo Include="Cails.Conformance.Tests" />
   </ItemGroup>
 </Project>

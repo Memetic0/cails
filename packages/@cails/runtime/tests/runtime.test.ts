@@ -5,11 +5,19 @@ import {
   CAILS_RUNTIME_VERSION,
   CailsError,
   CailsRuntimeClient,
+  Clipboard,
+  Dialog,
+  Screen,
+  Theme,
+  Window,
   createMockTransport,
+  decodeBytes,
   decodeEnvelope,
   detectPlatformTransport,
+  encodeBytes,
   encodeEnvelope,
   isCailsError,
+  onFileDrop,
   type CailsHostGlobals,
   type WireEnvelope,
 } from "../src/index.ts";
@@ -150,5 +158,58 @@ describe("@cails/runtime foundation & protocol", () => {
     const gzipped = gzipSync(raw);
     expect(raw.byteLength).toBeGreaterThan(100);
     expect(gzipped.byteLength).toBeLessThanOrEqual(6144);
+  });
+
+  test("desktop wrappers (Window, Dialog, Clipboard, Screen, Theme, onFileDrop) and binary codec work over bridge", async () => {
+    const bytes = new Uint8Array([0, 1, 127, 128, 255]);
+    expect(Array.from(decodeBytes(encodeBytes(bytes)))).toEqual([0, 1, 127, 128, 255]);
+
+    const mock = createMockTransport();
+    const g = globalThis as unknown as { __cails?: CailsRuntimeClient };
+    const prev = g.__cails;
+    g.__cails = new CailsRuntimeClient(mock.adapter);
+    try {
+      const pWin = Window.setTitle("Studio");
+      const cWin = decodeEnvelope(mock.sentToHost[0]!) as Extract<WireEnvelope, { t: "call" }>;
+      expect(cWin.svc).toBe("__cails.window");
+      expect(cWin.fn).toBe("SetTitle");
+      mock.emitFromHost(encodeEnvelope({ v: 1, t: "reply", id: cWin.id, ok: true, data: null }));
+      await pWin;
+
+      const pClip = Clipboard.readText();
+      const cClip = decodeEnvelope(mock.sentToHost[1]!) as Extract<WireEnvelope, { t: "call" }>;
+      expect(cClip.svc).toBe("__cails.clipboard");
+      mock.emitFromHost(encodeEnvelope({ v: 1, t: "reply", id: cClip.id, ok: true, data: "Hi 🚀" }));
+      expect(await pClip).toBe("Hi 🚀");
+
+      const pDlg = Dialog.openFile({ allowMultiple: true });
+      const cDlg = decodeEnvelope(mock.sentToHost[2]!) as Extract<WireEnvelope, { t: "call" }>;
+      expect(cDlg.svc).toBe("__cails.dialog");
+      mock.emitFromHost(encodeEnvelope({ v: 1, t: "reply", id: cDlg.id, ok: true, data: ["/a.txt"] }));
+      expect(await pDlg).toEqual(["/a.txt"]);
+
+      const pScr = Screen.getAll();
+      const cScr = decodeEnvelope(mock.sentToHost[3]!) as Extract<WireEnvelope, { t: "call" }>;
+      expect(cScr.svc).toBe("__cails.screen");
+      mock.emitFromHost(encodeEnvelope({
+        v: 1, t: "reply", id: cScr.id, ok: true,
+        data: [{ id: "d0", bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, scaleFactor: 2, isPrimary: true }],
+      }));
+      expect((await pScr)[0]?.scaleFactor).toBe(2);
+
+      let droppedPaths: readonly string[] = [];
+      const offDrop = onFileDrop((p) => { droppedPaths = p.paths; });
+      mock.emitFromHost(encodeEnvelope({ v: 1, t: "event", name: "cails:file-drop", data: { paths: ["/tmp/x.png"], x: 12, y: 34 } }));
+      offDrop();
+      expect(droppedPaths).toEqual(["/tmp/x.png"]);
+
+      let themeVal = "";
+      const offTheme = Theme.onChange((t) => { themeVal = t; });
+      mock.emitFromHost(encodeEnvelope({ v: 1, t: "event", name: "cails:theme-changed", data: { theme: "dark" } }));
+      offTheme();
+      expect(themeVal).toBe("dark");
+    } finally {
+      g.__cails = prev;
+    }
   });
 });

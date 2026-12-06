@@ -1,28 +1,62 @@
+using System.Globalization;
 using Cails.Platform.Abstractions.Screens;
 using Cails.Platform.Abstractions.Screens.Types;
 using Cails.Platform.Abstractions.Windowing.Types;
 using Cails.Platform.MacOS.Interop;
+using Cails.Platform.MacOS.Interop.Types;
 
 namespace Cails.Platform.MacOS.Services;
 
 /// <summary>
-/// macOS <c>NSScreen</c> monitor enumeration service.
+/// macOS AppKit <c>[NSScreen screens]</c> multi-monitor geometry and backing-scale service.
 /// </summary>
 public sealed class MacOSScreenService : IScreenService
 {
+    private const int MaxScreens = 16;
+    private static readonly ScreenInfo FallbackPrimary = new(
+        "macos-primary",
+        new WindowBounds(0, 0, 1920, 1080),
+        new WindowBounds(0, 25, 1920, 1055),
+        2.0,
+        true);
+
     /// <inheritdoc />
-    public IReadOnlyList<ScreenInfo> GetAll() => [GetPrimary()];
+    public IReadOnlyList<ScreenInfo> GetAll()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return [FallbackPrimary];
+        }
+
+        var screens = ReadNativeScreens();
+        return screens.Count > 0 ? screens : [FallbackPrimary];
+    }
 
     /// <inheritdoc />
     public ScreenInfo GetPrimary()
     {
-        if (OperatingSystem.IsMacOS() && MacOSAppInterop.GetPrimaryScreen(out var x, out var y, out var w, out var h, out var scale) != 0 && w > 0 && h > 0)
+        var all = GetAll();
+        return all.FirstOrDefault(static s => s.IsPrimary) ?? all[0];
+    }
+
+    private static unsafe List<ScreenInfo> ReadNativeScreens()
+    {
+        var buf = stackalloc MacOSMonitorRect[MaxScreens];
+        var count = MacOSDesktopInterop.GetScreens(buf, MaxScreens);
+        if (count <= 0) { return []; }
+
+        var result = new List<ScreenInfo>(count);
+        for (var i = 0; i < count; i++)
         {
-            var bounds = new WindowBounds(x, y, w, h);
-            return new ScreenInfo("macos-display-0", bounds, bounds, scale > 0 ? scale : 2.0, IsPrimary: true);
+            var m = buf[i];
+            result.Add(new ScreenInfo(
+                string.Create(CultureInfo.InvariantCulture, $"macos-screen-{i}"),
+                new WindowBounds(m.X, m.Y, Math.Max(1, m.W), Math.Max(1, m.H)),
+                new WindowBounds(m.WorkX, m.WorkY, Math.Max(1, m.WorkW), Math.Max(1, m.WorkH)),
+                m.Scale <= 0 ? 1.0 : m.Scale,
+                m.IsPrimary != 0 || i == 0));
         }
 
-        var fallback = new WindowBounds(0, 0, 1920, 1080);
-        return new ScreenInfo("macos-display-fallback", fallback, fallback, 2.0, IsPrimary: true);
+        return result;
     }
 }

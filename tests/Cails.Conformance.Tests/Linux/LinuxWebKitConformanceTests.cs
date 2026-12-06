@@ -16,6 +16,7 @@ using Xunit.Abstractions;
 
 namespace Cails.Conformance.Tests.Linux;
 
+[Collection("LinuxGtk")]
 public sealed class LinuxWebKitConformanceTests(ITestOutputHelper output)
 {
     [Fact]

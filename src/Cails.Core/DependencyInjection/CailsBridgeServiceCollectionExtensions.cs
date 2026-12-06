@@ -11,6 +11,7 @@ using Cails.Core.Bridge.Hosting;
 using Cails.Core.Bridge.Invocation;
 using Cails.Core.Bridge.Routing;
 using Cails.Core.Bridge.Streaming;
+using Cails.Core.Desktop;
 using Cails.Core.Events;
 using Cails.Core.Security;
 using Cails.Core.Security.Types;
@@ -62,6 +63,8 @@ public static class CailsBridgeServiceCollectionExtensions
             sp.GetRequiredService<AssetPipelineOptions>(),
             sp.GetServices<IAssetMiddleware>()));
 
+        services.AddSingleton<IServiceInvokerRegistrar, CailsDesktopRpcRegistrar>();
+        services.AddSingleton<DesktopEventForwarder>();
         services.AddSingleton<IServiceInvokerRegistry>(sp => new ServiceInvokerRegistry(sp.GetServices<IServiceInvokerRegistrar>()));
         services.AddSingleton<IActiveCallTracker, ActiveCallTracker>();
         services.AddSingleton<IBridgeExceptionMapper>(sp => new BridgeExceptionMapper(

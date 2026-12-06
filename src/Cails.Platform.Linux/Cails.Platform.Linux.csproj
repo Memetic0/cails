@@ -11,18 +11,20 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Cails.Platform.Abstractions\Cails.Platform.Abstractions.csproj" />
+    <InternalsVisibleTo Include="Cails.Conformance.Tests" />
   </ItemGroup>
 
   <Target Name="BuildLinuxNativeShim"
           BeforeTargets="CoreCompile;AssignTargetPaths"
           Condition="$([MSBuild]::IsOSPlatform('Linux'))"
-          Inputs="$(NativeLinuxSourceDir)/cails_linux.c;$(NativeLinuxSourceDir)/cails_linux.h;$(NativeLinuxSourceDir)/cails_linux_webview.c;$(NativeLinuxSourceDir)/cails_linux_webview.h"
+          Inputs="$(NativeLinuxSourceDir)/cails_linux.c;$(NativeLinuxSourceDir)/cails_linux.h;$(NativeLinuxSourceDir)/cails_linux_webview.c;$(NativeLinuxSourceDir)/cails_linux_webview.h;$(NativeLinuxSourceDir)/cails_linux_desktop.c;$(NativeLinuxSourceDir)/cails_linux_desktop.h"
           Outputs="$(NativeLinuxArchive);$(NativeLinuxSharedLib)">
     <MakeDir Directories="$(NativeLinuxOutDir)" />
     <Exec Command="clang -O2 -fPIC -Wall -Wextra -Werror -c &quot;$(NativeLinuxSourceDir)/cails_linux.c&quot; -o &quot;$(NativeLinuxOutDir)/cails_linux.o&quot;" />
     <Exec Command="bash -c 'clang -O2 -fPIC -Wall -Wextra -Werror `pkg-config --cflags webkit2gtk-4.1 gtk+-3.0` -c &quot;$(NativeLinuxSourceDir)/cails_linux_webview.c&quot; -o &quot;$(NativeLinuxOutDir)/cails_linux_webview.o&quot;'" />
-    <Exec Command="ar rcs &quot;$(NativeLinuxArchive)&quot; &quot;$(NativeLinuxOutDir)/cails_linux.o&quot; &quot;$(NativeLinuxOutDir)/cails_linux_webview.o&quot;" />
-    <Exec Command="bash -c 'clang -shared -o &quot;$(NativeLinuxSharedLib)&quot; &quot;$(NativeLinuxOutDir)/cails_linux.o&quot; &quot;$(NativeLinuxOutDir)/cails_linux_webview.o&quot; `pkg-config --libs webkit2gtk-4.1 gtk+-3.0`'" />
+    <Exec Command="bash -c 'clang -O2 -fPIC -Wall -Wextra -Werror `pkg-config --cflags webkit2gtk-4.1 gtk+-3.0 gio-2.0` -c &quot;$(NativeLinuxSourceDir)/cails_linux_desktop.c&quot; -o &quot;$(NativeLinuxOutDir)/cails_linux_desktop.o&quot;'" />
+    <Exec Command="ar rcs &quot;$(NativeLinuxArchive)&quot; &quot;$(NativeLinuxOutDir)/cails_linux.o&quot; &quot;$(NativeLinuxOutDir)/cails_linux_webview.o&quot; &quot;$(NativeLinuxOutDir)/cails_linux_desktop.o&quot;" />
+    <Exec Command="bash -c 'clang -shared -o &quot;$(NativeLinuxSharedLib)&quot; &quot;$(NativeLinuxOutDir)/cails_linux.o&quot; &quot;$(NativeLinuxOutDir)/cails_linux_webview.o&quot; &quot;$(NativeLinuxOutDir)/cails_linux_desktop.o&quot; `pkg-config --libs webkit2gtk-4.1 gtk+-3.0 gio-2.0`'" />
   </Target>
 
   <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">

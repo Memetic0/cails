@@ -4,19 +4,21 @@ using Cails.Core.Lifecycle;
 using Cails.Core.Lifecycle.Types;
 using Cails.Core.SingleInstance;
 using Cails.Core.Windowing;
+using Cails.Platform.Abstractions.Clipboard;
+using Cails.Platform.Abstractions.Dialogs;
 using Cails.Platform.Abstractions.Dispatching;
 using Cails.Platform.Abstractions.Hosting;
 using Cails.Platform.Abstractions.Hosting.Types;
+using Cails.Platform.Abstractions.Menus;
+using Cails.Platform.Abstractions.Screens;
+using Cails.Platform.Abstractions.Tray;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Cails.Core.Hosting;
 
-/// <summary>
-/// Root Cails desktop application host coordinating DI, deterministic lifecycle state transitions,
-/// single-instance locking, and multi-window management.
-/// </summary>
+/// <summary>Root Cails desktop application host coordinating DI, lifecycle, single-instance locking, and windows.</summary>
 public sealed class CailsApp : ICailsApp
 {
     private readonly ServiceProvider _serviceProvider;
@@ -28,34 +30,18 @@ public sealed class CailsApp : ICailsApp
     private ISingleInstanceCoordinator? _singleInstance;
 
     internal CailsApp(
-        ServiceProvider serviceProvider,
-        IConfiguration configuration,
-        ILogger<CailsApp> logger,
-        IPlatformHost platform,
-        CailsAppOptions options,
-        IAppStateMachine stateMachine,
-        ILifecycleHookRegistry hooks,
-        WindowManager windowManager,
-        string[] args,
+        ServiceProvider serviceProvider, IConfiguration configuration, ILogger<CailsApp> logger,
+        IPlatformHost platform, CailsAppOptions options, IAppStateMachine stateMachine,
+        ILifecycleHookRegistry hooks, WindowManager windowManager, string[] args,
         Func<CailsAppOptions, ISingleInstanceCoordinator>? singleInstanceFactory = null)
     {
-        _serviceProvider = serviceProvider;
-        Configuration = configuration;
-        Logger = logger;
-        Platform = platform;
-        Options = options;
-        _stateMachine = stateMachine;
-        _hooks = hooks;
-        _windowManager = windowManager;
-        _args = args;
+        _serviceProvider = serviceProvider; Configuration = configuration; Logger = logger;
+        Platform = platform; Options = options; _stateMachine = stateMachine;
+        _hooks = hooks; _windowManager = windowManager; _args = args;
         _singleInstanceFactory = singleInstanceFactory
             ?? (static opts => new SingleInstanceCoordinator(opts.ApplicationId, opts.SingleInstanceSocketDirectory));
 
-        _stateMachine.StateChanged += (_, next) =>
-        {
-            Logger.StateTransitioned(next);
-            StateChanged?.Invoke(this, next);
-        };
+        _stateMachine.StateChanged += (_, next) => { Logger.StateTransitioned(next); StateChanged?.Invoke(this, next); };
     }
 
     /// <summary>Creates a new <see cref="CailsAppBuilder"/> initialized with optional CLI arguments and base path.</summary>
@@ -78,6 +64,16 @@ public sealed class CailsApp : ICailsApp
     /// <inheritdoc />
     public IWindowManager Windows => _windowManager;
     /// <inheritdoc />
+    public IMenuService Menus => Platform.Menus;
+    /// <inheritdoc />
+    public IDialogService Dialogs => Platform.Dialogs;
+    /// <inheritdoc />
+    public ITrayService Tray => Platform.Tray;
+    /// <inheritdoc />
+    public IClipboardService Clipboard => Platform.Clipboard;
+    /// <inheritdoc />
+    public IScreenService Screens => Platform.Screens;
+    /// <inheritdoc />
     public event EventHandler<CailsAppState>? StateChanged;
     /// <inheritdoc />
     public event EventHandler<SecondInstanceEventArgs>? SecondInstanceLaunched;
@@ -95,7 +91,6 @@ public sealed class CailsApp : ICailsApp
     public async Task<int> RunAsync(CancellationToken ct = default)
     {
         _stateMachine.EnsureState(CailsAppState.Initialized);
-
         if (Options.SingleInstance && !await TryAcquirePrimaryInstanceAsync(ct).ConfigureAwait(false))
         {
             Logger.SecondaryInstanceForwarded(_args.Length);
@@ -121,7 +116,6 @@ public sealed class CailsApp : ICailsApp
         {
             Platform.Ready -= HandlePlatformReady;
             Platform.SecondInstanceLaunched -= OnSecondInstanceForwarded;
-
             _stateMachine.TransitionTo(CailsAppState.Stopping);
             await _windowManager.CloseAllAsync(CancellationToken.None).ConfigureAwait(false);
             await _hooks.RunShutdownAsync(CancellationToken.None).ConfigureAwait(false);
@@ -163,14 +157,12 @@ public sealed class CailsApp : ICailsApp
     public async ValueTask DisposeAsync()
     {
         if (State == CailsAppState.Disposed) { return; }
-
         if (_singleInstance is not null)
         {
             _singleInstance.SecondInstanceReceived -= OnSecondInstanceForwarded;
             await _singleInstance.DisposeAsync().ConfigureAwait(false);
             _singleInstance = null;
         }
-
         await _serviceProvider.DisposeAsync().ConfigureAwait(false);
         await Platform.DisposeAsync().ConfigureAwait(false);
         _stateMachine.TransitionTo(CailsAppState.Disposed);

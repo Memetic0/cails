@@ -1,17 +1,25 @@
+using System.Collections.Concurrent;
 using Cails.Platform.Abstractions.Tray;
 using Cails.Platform.Abstractions.Tray.Types;
 
 namespace Cails.Platform.MacOS.Services;
 
 /// <summary>
-/// macOS tray service scaffold (full NSStatusBar integration completed in Phase 5).
+/// macOS <c>NSStatusBar</c> system menu bar tray service.
 /// </summary>
 public sealed class MacOSTrayService : ITrayService
 {
+    private readonly ConcurrentDictionary<MacOSTrayHandle, byte> _active = new();
+
     /// <inheritdoc />
-    public bool HasActiveIcon => false;
+    public bool HasActiveIcon => !_active.IsEmpty;
 
     /// <inheritdoc />
     public ITrayHandle Create(TrayOptions options)
-        => throw new NotSupportedException("macOS NSStatusBar tray integration is implemented in Phase 5.");
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var handle = new MacOSTrayHandle(options, h => _active.TryRemove(h, out _));
+        _active[handle] = 0;
+        return handle;
+    }
 }

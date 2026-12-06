@@ -1,4 +1,5 @@
 import { CailsRuntimeClient } from "./client/rpc-client.ts";
+import { createDesktopApis } from "./desktop/desktop-apis.ts";
 import { detectPlatformTransport } from "./transport/detect-transport.ts";
 import type { CallOptions } from "./types/wire.ts";
 
@@ -6,6 +7,18 @@ export const CAILS_RUNTIME_VERSION = "0.1.0";
 
 export type { CailsErrorPayload, CallOptions, WireEnvelope } from "./types/wire.ts";
 export type { TransportAdapter } from "./types/transport.ts";
+export type {
+  FileDropPayload,
+  FileFilter,
+  MessageButtons,
+  MessageKind,
+  MessageOptions,
+  OpenFileOptions,
+  SaveFileOptions,
+  ScreenDetails,
+  SystemThemeName,
+  WindowBounds,
+} from "./desktop/types.ts";
 export { CailsError, isCailsError } from "./errors/cails-error.ts";
 export { encodeEnvelope, decodeEnvelope } from "./protocol/envelope-codec.ts";
 export { encodeBytes, decodeBytes } from "./protocol/binary.ts";
@@ -48,3 +61,6 @@ export const Events = {
     getDefaultClient().events.emit(name, data, scope);
   },
 };
+
+const desktop = createDesktopApis(getDefaultClient);
+export const { Window, Dialog, Clipboard, Screen, Theme, onFileDrop } = desktop;

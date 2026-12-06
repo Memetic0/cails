@@ -17,6 +17,8 @@ typedef struct {
 
 typedef struct {
     GtkWidget* window;
+    GtkWidget* vbox;
+    GtkAccelGroup* accel_group;
     WebKitWebView* webview;
     WebKitUserContentManager* ucm;
     cails_js_msg_cb msg_cb;
@@ -315,9 +317,28 @@ void* cails_gtk_window_create(
     g_signal_connect(peer->window, "delete-event", G_CALLBACK(on_delete_event), peer);
     g_signal_connect(peer->window, "destroy", G_CALLBACK(on_destroy_event), peer);
 
-    gtk_container_add(GTK_CONTAINER(peer->window), GTK_WIDGET(peer->webview));
+    peer->vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    peer->accel_group = gtk_accel_group_new();
+    gtk_window_add_accel_group(GTK_WINDOW(peer->window), peer->accel_group);
+    gtk_container_add(GTK_CONTAINER(peer->window), peer->vbox);
+    gtk_box_pack_start(GTK_BOX(peer->vbox), GTK_WIDGET(peer->webview), TRUE, TRUE, 0);
     g_object_unref(peer->ucm);
     return peer;
+}
+
+void* cails_gtk_window_get_widget(void* peer_handle) {
+    CailsWindowPeer* peer = (CailsWindowPeer*)peer_handle;
+    return (peer != NULL && !peer->closed) ? peer->window : NULL;
+}
+
+void* cails_gtk_window_get_vbox(void* peer_handle) {
+    CailsWindowPeer* peer = (CailsWindowPeer*)peer_handle;
+    return (peer != NULL && !peer->closed) ? peer->vbox : NULL;
+}
+
+void* cails_gtk_window_get_accel_group(void* peer_handle) {
+    CailsWindowPeer* peer = (CailsWindowPeer*)peer_handle;
+    return (peer != NULL && !peer->closed) ? peer->accel_group : NULL;
 }
 
 void cails_gtk_window_show(void* handle) {

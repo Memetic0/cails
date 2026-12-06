@@ -39,6 +39,11 @@ public sealed unsafe class LinuxWindowHandle : IWindowHandle
             &LinuxWindowCallbacks.OnClosing, &LinuxWindowCallbacks.OnClosed, GCHandle.ToIntPtr(_selfHandle));
 
         _webView.AttachNativeHandle(_nativeHandle);
+        if (options.EnableFileDrop)
+        {
+            LinuxDesktopInterop.EnableFileDrop(_nativeHandle, &LinuxWindowCallbacks.OnFileDrop, GCHandle.ToIntPtr(_selfHandle));
+        }
+
         if (options.Visible) { LinuxGtkInterop.Show(_nativeHandle); }
         if (options.InitialUri is not null)
         {
@@ -65,6 +70,16 @@ public sealed unsafe class LinuxWindowHandle : IWindowHandle
     public IWebViewHandle WebView => _webView;
 
     internal LinuxWebViewHandle LinuxWebView => _webView;
+    internal nint NativeHandle => _nativeHandle;
+
+    internal void SimulateNativeFileDrop(string uriList, double x, double y)
+    {
+        _dispatcher.VerifyAccess();
+        if (_nativeHandle != 0)
+        {
+            LinuxDesktopInterop.SimulateUriDrop(_nativeHandle, uriList, x, y);
+        }
+    }
 
     /// <inheritdoc />
     public event EventHandler<WindowClosingEventArgs>? Closing;
