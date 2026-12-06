@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using Cails.Assets.Blobs;
 using Cails.Assets.Blobs.Types;
 using Cails.Assets.Middleware;
@@ -12,7 +11,7 @@ using Cails.Core.Bridge.Invocation;
 using Cails.Core.Bridge.Routing;
 using Cails.Core.Bridge.Streaming;
 using Cails.Core.Desktop;
-using Cails.Core.Events;
+using Cails.Core.Mediator;
 using Cails.Core.Security;
 using Cails.Core.Security.Types;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,18 +20,13 @@ namespace Cails.Core.DependencyInjection;
 
 /// <summary>
 /// Dependency injection registration extensions wiring the in-memory Cails asset pipeline, security guards,
-/// event bus, and RPC bridge into a <see cref="IServiceCollection"/>.
+/// first-party Mediator, and binary Protobuf gRPC bridge into an <see cref="IServiceCollection"/>.
 /// </summary>
 public static class CailsBridgeServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the Cails in-memory asset pipeline, binary blob store, RPC router, event bus, and security policies.
+    /// Registers the Cails in-memory asset pipeline, binary blob store, binary gRPC router, Mediator, and security policies.
     /// </summary>
-    /// <param name="services">Target service collection.</param>
-    /// <param name="assetProvider">Static asset provider (e.g., <see cref="InMemoryAssetProvider"/>).</param>
-    /// <param name="configureSecurity">Optional callback to customize <see cref="CailsSecurityOptions"/>.</param>
-    /// <param name="configureAssets">Optional callback to customize <see cref="AssetPipelineOptions"/>.</param>
-    /// <param name="configureBlobs">Optional callback to customize <see cref="BlobStoreOptions"/>.</param>
     public static IServiceCollection AddCailsBridge(
         this IServiceCollection services,
         IAssetProvider assetProvider,
@@ -63,18 +57,20 @@ public static class CailsBridgeServiceCollectionExtensions
             sp.GetRequiredService<AssetPipelineOptions>(),
             sp.GetServices<IAssetMiddleware>()));
 
+        services.AddCailsMediator();
+        services.AddSingleton<INotificationProtoCodec>(DesktopProtoCodecs.CreateFileDropCodec());
+        services.AddSingleton<INotificationProtoCodec>(DesktopProtoCodecs.CreateThemeCodec());
         services.AddSingleton<IServiceInvokerRegistrar, CailsDesktopRpcRegistrar>();
         services.AddSingleton<DesktopEventForwarder>();
         services.AddSingleton<IServiceInvokerRegistry>(sp => new ServiceInvokerRegistry(sp.GetServices<IServiceInvokerRegistrar>()));
         services.AddSingleton<IActiveCallTracker, ActiveCallTracker>();
         services.AddSingleton<IBridgeExceptionMapper>(sp => new BridgeExceptionMapper(
             sp.GetRequiredService<CailsSecurityOptions>(),
-            sp.GetServices<JsonSerializerContext>()));
+            sp.GetServices<IProtoDetailsCodec>()));
         services.AddSingleton<IStreamDispatcher, StreamDispatcher>();
         services.AddSingleton<IRpcRouter, RpcRouter>();
         services.AddSingleton<IBridgeSecurityGuard, BridgeSecurityGuard>();
         services.AddSingleton<INavigationPolicy, NavigationPolicy>();
-        services.AddSingleton<IEventBus, EventBus>();
         services.AddSingleton<IBridgeHost, BridgeHost>();
         return services;
     }

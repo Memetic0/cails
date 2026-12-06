@@ -11,7 +11,8 @@ internal sealed class ParameterModel : IEquatable<ParameterModel>
         SpecialParamKind specialKind,
         bool hasDefault,
         string? cSharpDefaultExpr,
-        string? docSummary)
+        string? docSummary,
+        int fieldTag = 0)
     {
         Name = name;
         TsName = tsName;
@@ -20,6 +21,7 @@ internal sealed class ParameterModel : IEquatable<ParameterModel>
         HasDefault = hasDefault;
         CSharpDefaultExpr = cSharpDefaultExpr;
         DocSummary = docSummary;
+        FieldTag = fieldTag;
     }
 
     public string Name { get; }
@@ -29,6 +31,7 @@ internal sealed class ParameterModel : IEquatable<ParameterModel>
     public bool HasDefault { get; }
     public string? CSharpDefaultExpr { get; }
     public string? DocSummary { get; }
+    public int FieldTag { get; }
 
     public bool Equals(ParameterModel? other)
         => other is not null
@@ -37,11 +40,14 @@ internal sealed class ParameterModel : IEquatable<ParameterModel>
             && Type.Equals(other.Type)
             && SpecialKind == other.SpecialKind
             && HasDefault == other.HasDefault
+            && FieldTag == other.FieldTag
             && string.Equals(CSharpDefaultExpr, other.CSharpDefaultExpr, StringComparison.Ordinal)
             && string.Equals(DocSummary, other.DocSummary, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => obj is ParameterModel other && Equals(other);
 
     public override int GetHashCode()
-        => HashCombiner.Combine(Name, TsName, Type, SpecialKind, HasDefault, CSharpDefaultExpr, DocSummary);
+        => HashCombiner.Combine(
+            HashCombiner.Combine(Name, TsName, Type, SpecialKind, HasDefault),
+            HashCombiner.Combine(FieldTag, CSharpDefaultExpr, DocSummary));
 }

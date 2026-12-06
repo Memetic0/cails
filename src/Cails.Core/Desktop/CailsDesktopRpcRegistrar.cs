@@ -1,8 +1,6 @@
-using System.Text.Json;
 using Cails.Core.Bridge.Invocation;
-using Cails.Core.Desktop.Serialization;
+using Cails.Core.Bridge.Protobuf;
 using Cails.Core.Windowing;
-using Cails.Platform.Abstractions.Dialogs.Types;
 using Cails.Platform.Abstractions.Hosting;
 using Cails.Platform.Abstractions.Hosting.Types;
 using Cails.Platform.Abstractions.Windowing;
@@ -11,8 +9,8 @@ using Cails.Platform.Abstractions.Windowing.Types;
 namespace Cails.Core.Desktop;
 
 /// <summary>
-/// Built-in reflection-free <see cref="IServiceInvokerRegistrar"/> exposing <c>__cails.window</c>,
-/// <c>__cails.dialog</c>, <c>__cails.clipboard</c>, and <c>__cails.screen</c> to <c>@cails/runtime</c>.
+/// Built-in reflection-free <see cref="IServiceInvokerRegistrar"/> exposing binary Protobuf gRPC endpoints
+/// <c>/__cails.window/*</c>, <c>/__cails.dialog/*</c>, <c>/__cails.clipboard/*</c>, and <c>/__cails.screen/*</c>.
 /// </summary>
 public sealed class CailsDesktopRpcRegistrar : IServiceInvokerRegistrar
 {
@@ -37,62 +35,55 @@ public sealed class CailsDesktopRpcRegistrar : IServiceInvokerRegistrar
 
     private void RegisterWindowMethods(IServiceInvokerRegistry registry)
     {
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "SetTitle", async (args, ctx) =>
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "SetTitle", async (req, ctx) =>
         {
-            var title = args.GetArrayLength() > 0 ? args[0].GetString() ?? string.Empty : string.Empty;
+            var title = DesktopProtoCodecs.DecodeString(req.Span);
             await WithWindowAsync(ctx, w => w.SetTitle(title)).ConfigureAwait(false);
-            return default;
+            return ReadOnlyMemory<byte>.Empty;
         }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Minimize", async (_, ctx) => { await WithWindowAsync(ctx, w => w.SetState(WindowState.Minimized)).ConfigureAwait(false); return default; }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Maximize", async (_, ctx) => { await WithWindowAsync(ctx, w => w.SetState(WindowState.Maximized)).ConfigureAwait(false); return default; }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Restore", async (_, ctx) => { await WithWindowAsync(ctx, w => w.SetState(WindowState.Normal)).ConfigureAwait(false); return default; }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Fullscreen", async (_, ctx) => { await WithWindowAsync(ctx, w => w.SetState(WindowState.Fullscreen)).ConfigureAwait(false); return default; }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Center", async (_, ctx) => { await WithWindowAsync(ctx, w => w.Center()).ConfigureAwait(false); return default; }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Close", async (_, ctx) => { await WithWindowAsync(ctx, w => w.Close()).ConfigureAwait(false); return default; }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "StartDrag", async (_, ctx) => { await WithWindowAsync(ctx, w => w.StartDragMove()).ConfigureAwait(false); return default; }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "SetAlwaysOnTop", async (args, ctx) =>
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Minimize", async (_, ctx) => { await WithWindowAsync(ctx, w => w.SetState(WindowState.Minimized)).ConfigureAwait(false); return ReadOnlyMemory<byte>.Empty; }));
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Maximize", async (_, ctx) => { await WithWindowAsync(ctx, w => w.SetState(WindowState.Maximized)).ConfigureAwait(false); return ReadOnlyMemory<byte>.Empty; }));
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Restore", async (_, ctx) => { await WithWindowAsync(ctx, w => w.SetState(WindowState.Normal)).ConfigureAwait(false); return ReadOnlyMemory<byte>.Empty; }));
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Fullscreen", async (_, ctx) => { await WithWindowAsync(ctx, w => w.SetState(WindowState.Fullscreen)).ConfigureAwait(false); return ReadOnlyMemory<byte>.Empty; }));
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Center", async (_, ctx) => { await WithWindowAsync(ctx, w => w.Center()).ConfigureAwait(false); return ReadOnlyMemory<byte>.Empty; }));
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "Close", async (_, ctx) => { await WithWindowAsync(ctx, w => w.Close()).ConfigureAwait(false); return ReadOnlyMemory<byte>.Empty; }));
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "StartDrag", async (_, ctx) => { await WithWindowAsync(ctx, w => w.StartDragMove()).ConfigureAwait(false); return ReadOnlyMemory<byte>.Empty; }));
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "SetAlwaysOnTop", async (req, ctx) =>
         {
-            var onTop = args.GetArrayLength() > 0 && args[0].GetBoolean();
+            var onTop = DesktopProtoCodecs.DecodeBool(req.Span);
             await WithWindowAsync(ctx, w => w.SetAlwaysOnTop(onTop)).ConfigureAwait(false);
-            return default;
+            return ReadOnlyMemory<byte>.Empty;
         }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "SetBounds", async (args, ctx) =>
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.window", "SetBounds", async (req, ctx) =>
         {
-            var bounds = JsonSerializer.Deserialize(args[0], CailsDesktopJsonContext.Default.WindowBounds);
+            var bounds = DesktopProtoCodecs.DecodeBounds(req.Span);
             await WithWindowAsync(ctx, w => w.SetBounds(bounds)).ConfigureAwait(false);
-            return default;
+            return ReadOnlyMemory<byte>.Empty;
         }));
     }
 
     private void RegisterDialogMethods(IServiceInvokerRegistry registry)
     {
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.dialog", "OpenFile", async (args, ctx) =>
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.dialog", "OpenFile", async (req, ctx) =>
         {
-            var opts = args.GetArrayLength() > 0 && args[0].ValueKind == JsonValueKind.Object
-                ? JsonSerializer.Deserialize(args[0], CailsDesktopJsonContext.Default.OpenFileDialogOptions) ?? new OpenFileDialogOptions()
-                : new OpenFileDialogOptions();
+            var opts = DesktopDialogProtoCodecs.DecodeOpenFileOptions(req.Span);
             _windows.TryGet(ctx.WindowId, out var owner);
             var paths = await _platform.Dialogs.OpenFileAsync(opts, owner, ctx.CancellationToken).ConfigureAwait(false);
-            return JsonSerializer.SerializeToElement(paths, CailsDesktopJsonContext.Default.IReadOnlyListString);
+            return DesktopProtoCodecs.EncodeStringList(paths);
         }));
-
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.dialog", "SaveFile", async (args, ctx) =>
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.dialog", "SaveFile", async (req, ctx) =>
         {
-            var opts = args.GetArrayLength() > 0 && args[0].ValueKind == JsonValueKind.Object
-                ? JsonSerializer.Deserialize(args[0], CailsDesktopJsonContext.Default.SaveFileDialogOptions) ?? new SaveFileDialogOptions()
-                : new SaveFileDialogOptions();
+            var opts = DesktopDialogProtoCodecs.DecodeSaveFileOptions(req.Span);
             _windows.TryGet(ctx.WindowId, out var owner);
             var path = await _platform.Dialogs.SaveFileAsync(opts, owner, ctx.CancellationToken).ConfigureAwait(false);
-            return path is null ? default : JsonSerializer.SerializeToElement(path, CailsDesktopJsonContext.Default.String);
+            return DesktopProtoCodecs.EncodeNullableString(path);
         }));
-
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.dialog", "Message", async (args, ctx) =>
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.dialog", "Message", async (req, ctx) =>
         {
-            var opts = JsonSerializer.Deserialize(args[0], CailsDesktopJsonContext.Default.MessageDialogOptions)
-                ?? new MessageDialogOptions("Cails", string.Empty);
+            var opts = DesktopDialogProtoCodecs.DecodeMessageOptions(req.Span);
             _windows.TryGet(ctx.WindowId, out var owner);
             var confirmed = await _platform.Dialogs.ShowMessageAsync(opts, owner, ctx.CancellationToken).ConfigureAwait(false);
-            return JsonSerializer.SerializeToElement(confirmed, CailsDesktopJsonContext.Default.Boolean);
+            return DesktopProtoCodecs.EncodeBool(confirmed);
         }));
     }
 
@@ -101,25 +92,32 @@ public sealed class CailsDesktopRpcRegistrar : IServiceInvokerRegistrar
         registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.clipboard", "GetText", async (_, ctx) =>
         {
             var text = await _platform.Clipboard.GetTextAsync(ctx.CancellationToken).ConfigureAwait(false);
-            return text is null ? default : JsonSerializer.SerializeToElement(text, CailsDesktopJsonContext.Default.String);
+            return DesktopProtoCodecs.EncodeNullableString(text);
         }));
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.clipboard", "SetText", async (args, ctx) =>
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.clipboard", "SetText", async (req, ctx) =>
         {
-            var text = args.GetArrayLength() > 0 ? args[0].GetString() ?? string.Empty : string.Empty;
-            await _platform.Clipboard.SetTextAsync(text, ctx.CancellationToken).ConfigureAwait(false);
-            return default;
+            await _platform.Clipboard.SetTextAsync(DesktopProtoCodecs.DecodeString(req.Span), ctx.CancellationToken).ConfigureAwait(false);
+            return ReadOnlyMemory<byte>.Empty;
         }));
         registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.clipboard", "Clear", async (_, ctx) =>
         {
             await _platform.Clipboard.ClearAsync(ctx.CancellationToken).ConfigureAwait(false);
-            return default;
+            return ReadOnlyMemory<byte>.Empty;
         }));
         registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.screen", "GetAll", (_, _) =>
-            ValueTask.FromResult(JsonSerializer.SerializeToElement(_platform.Screens.GetAll(), CailsDesktopJsonContext.Default.IReadOnlyListScreenInfo))));
+        {
+            var w = new ProtoWriter(128);
+            foreach (var screen in _platform.Screens.GetAll()) { w.WriteSubMessage(1, sub => DesktopProtoCodecs.WriteScreen(sub, screen)); }
+            return ValueTask.FromResult(w.WrittenMemory);
+        }));
         registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.screen", "GetPrimary", (_, _) =>
-            ValueTask.FromResult(JsonSerializer.SerializeToElement(_platform.Screens.GetPrimary(), CailsDesktopJsonContext.Default.ScreenInfo))));
+        {
+            var w = new ProtoWriter(64);
+            DesktopProtoCodecs.WriteScreen(w, _platform.Screens.GetPrimary());
+            return ValueTask.FromResult(w.WrittenMemory);
+        }));
         registry.Register(DelegateServiceMethodInvoker.CreateUnary("__cails.screen", "GetTheme", (_, _) =>
-            ValueTask.FromResult(JsonSerializer.SerializeToElement(_platform.SystemTheme == WindowTheme.Dark ? "dark" : "light", CailsDesktopJsonContext.Default.String))));
+            ValueTask.FromResult<ReadOnlyMemory<byte>>(DesktopProtoCodecs.EncodeString(_platform.SystemTheme == WindowTheme.Dark ? "dark" : "light"))));
     }
 
     private ValueTask WithWindowAsync(CallContext ctx, Action<IWindowHandle> action)

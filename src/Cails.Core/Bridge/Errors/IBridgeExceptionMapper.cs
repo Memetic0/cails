@@ -3,11 +3,11 @@ using Cails.Core.Bridge.Protocol.Types;
 namespace Cails.Core.Bridge.Errors;
 
 /// <summary>
-/// Maps .NET exceptions thrown by service methods into structured Wire Protocol v1 <see cref="WireErrorPayload"/> objects.
+/// Maps .NET exceptions into canonical gRPC status codes and structured <see cref="GrpcErrorPayload"/> trailers.
 /// </summary>
 public interface IBridgeExceptionMapper
 {
-    /// <summary>Maps an exception into a safe, serializable <see cref="WireErrorPayload"/>.</summary>
-    /// <param name="exception">The thrown exception.</param>
-    WireErrorPayload Map(Exception exception);
+    /// <summary>Converts an exception into a safe, wire-serializable <see cref="GrpcErrorPayload"/>.</summary>
+    /// <param name="exception">The exception thrown during gRPC invocation.</param>
+    GrpcErrorPayload Map(Exception exception);
 }

@@ -79,8 +79,14 @@ public static class TypeScriptAtomicWriter
 
         if (pruneOrphans)
         {
-            foreach (var existing in Directory.EnumerateFiles(outputDirectory, "*.ts", SearchOption.AllDirectories))
+            foreach (var existing in Directory.EnumerateFiles(outputDirectory, "*.*", SearchOption.AllDirectories))
             {
+                if (!existing.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
+                    && !existing.EndsWith(".proto", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 var full = Path.GetFullPath(existing);
                 if (!expectedFullPaths.Contains(full))
                 {

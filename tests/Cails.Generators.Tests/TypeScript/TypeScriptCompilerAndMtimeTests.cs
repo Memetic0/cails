@@ -18,9 +18,11 @@ public sealed class TypeScriptCompilerAndMtimeTests(ITestOutputHelper output)
         {
             var files = CailsGeneratedBindingsManifest.Files;
             Assert.Contains("models.ts", files.Keys);
+            Assert.Contains("codecs.ts", files.Keys);
             Assert.Contains("errors.ts", files.Keys);
             Assert.Contains("events.ts", files.Keys);
             Assert.Contains("index.ts", files.Keys);
+            Assert.Contains("schema.proto", files.Keys);
             Assert.Contains("RoundTripService.ts", files.Keys);
 
             var initialChanges = TypeScriptAtomicWriter.WriteAll(bindingsDir, files, pruneOrphans: true);

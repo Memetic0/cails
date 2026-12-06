@@ -8,7 +8,8 @@ internal sealed class EventContractModel : IEquatable<EventContractModel>
         TypeUsageModel payloadType,
         EquatableArray<DtoTypeModel> dtos,
         EquatableArray<StjTypeDescriptorModel> stjTypes,
-        string? docSummary)
+        string? docSummary,
+        bool isMediatorNotification = false)
     {
         EventName = eventName;
         PascalAlias = pascalAlias;
@@ -16,6 +17,7 @@ internal sealed class EventContractModel : IEquatable<EventContractModel>
         Dtos = dtos;
         StjTypes = stjTypes;
         DocSummary = docSummary;
+        IsMediatorNotification = isMediatorNotification;
     }
 
     public string EventName { get; }
@@ -24,6 +26,7 @@ internal sealed class EventContractModel : IEquatable<EventContractModel>
     public EquatableArray<DtoTypeModel> Dtos { get; }
     public EquatableArray<StjTypeDescriptorModel> StjTypes { get; }
     public string? DocSummary { get; }
+    public bool IsMediatorNotification { get; }
 
     public bool Equals(EventContractModel? other)
         => other is not null
@@ -32,10 +35,13 @@ internal sealed class EventContractModel : IEquatable<EventContractModel>
             && PayloadType.Equals(other.PayloadType)
             && Dtos.Equals(other.Dtos)
             && StjTypes.Equals(other.StjTypes)
+            && IsMediatorNotification == other.IsMediatorNotification
             && string.Equals(DocSummary, other.DocSummary, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => obj is EventContractModel other && Equals(other);
 
     public override int GetHashCode()
-        => HashCombiner.Combine(EventName, PascalAlias, PayloadType, Dtos, StjTypes, DocSummary);
+        => HashCombiner.Combine(
+            HashCombiner.Combine(EventName, PascalAlias, PayloadType, Dtos, StjTypes),
+            HashCombiner.Combine(DocSummary, IsMediatorNotification));
 }

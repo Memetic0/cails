@@ -1,13 +1,14 @@
 using System.Text;
-using System.Text.Json;
 using Cails.Assets.Providers;
 using Cails.Assets.Providers.Types;
 using Cails.Core.Bridge.Hosting;
 using Cails.Core.Bridge.Invocation;
-using Cails.Core.Desktop.Serialization;
+using Cails.Core.Bridge.Protobuf;
+using Cails.Core.Bridge.Protocol;
+using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.DependencyInjection;
+using Cails.Core.Desktop;
 using Cails.Core.Hosting;
-using Cails.Platform.Abstractions.Dialogs.Types;
 using Cails.Platform.Abstractions.Hosting.Types;
 using Cails.Platform.Abstractions.Windowing;
 using Cails.Platform.Abstractions.Windowing.Types;
@@ -79,7 +80,7 @@ public sealed class ClipboardScreenThemeAndDropTests
     }
 
     [Fact]
-    public async Task DesktopBuiltInRpcsAndThemeAndFileDropForwardingWorkEndToEnd()
+    public async Task DesktopBuiltInBinaryGrpcAndMediatorForwardingWorkEndToEnd()
     {
         var assets = new InMemoryAssetProvider(new Dictionary<string, AssetEntry>
         {
@@ -100,15 +101,15 @@ public sealed class ClipboardScreenThemeAndDropTests
         var registry = app.Services.GetRequiredService<IServiceInvokerRegistry>();
 
         IReadOnlyList<string>? droppedInCs = null;
-        string? observedThemeJs = null;
-        string? observedDropJs = null;
+        GrpcEnvelopePayload? observedThemeEnv = null;
+        GrpcEnvelopePayload? observedDropEnv = null;
         string? clipboardRoundTrip = null;
-        string? openDialogJson = null;
+        var openDialogPaths = new List<string>();
         string? saveDialogPath = null;
-        bool msgConfirmed = false;
-        string? primaryScreenJson = null;
+        var msgConfirmed = false;
+        var primaryScreenId = string.Empty;
         string? updatedTitle = null;
-        int dragCount = 0;
+        var dragCount = 0;
 
         app.OnReady(async ct =>
         {
@@ -117,49 +118,59 @@ public sealed class ClipboardScreenThemeAndDropTests
 
             var ctx = new CallContext("call-1", "main", new Uri("cails://app/"), app.Services, ct);
 
-            // Built-in __cails.window RPCs
+            // Built-in __cails.window binary gRPC calls
             Assert.True(registry.TryGet("__cails.window", "SetTitle", out var setTitle));
-            await setTitle!.InvokeAsync(JsonDocument.Parse("""["Desktop Title"]""").RootElement, ctx).ConfigureAwait(false);
+            await setTitle!.InvokeAsync(DesktopProtoCodecs.EncodeString("Desktop Title"), ctx).ConfigureAwait(false);
             Assert.True(registry.TryGet("__cails.window", "StartDrag", out var startDrag));
-            await startDrag!.InvokeAsync(JsonDocument.Parse("[]").RootElement, ctx).ConfigureAwait(false);
+            await startDrag!.InvokeAsync(ReadOnlyMemory<byte>.Empty, ctx).ConfigureAwait(false);
             Assert.True(registry.TryGet("__cails.window", "SetAlwaysOnTop", out var setOnTop));
-            await setOnTop!.InvokeAsync(JsonDocument.Parse("[true]").RootElement, ctx).ConfigureAwait(false);
+            await setOnTop!.InvokeAsync(DesktopProtoCodecs.EncodeBool(true), ctx).ConfigureAwait(false);
             updatedTitle = win.Title;
             dragCount = win.DragMoveCount;
 
-            // Built-in __cails.dialog RPCs
+            // Built-in __cails.dialog binary gRPC calls
             Assert.True(registry.TryGet("__cails.dialog", "OpenFile", out var openFile));
-            var openRes = await openFile!.InvokeAsync(JsonDocument.Parse("""[{"title":"Open","allowMultiple":true}]""").RootElement, ctx).ConfigureAwait(false);
-            openDialogJson = openRes.GetRawText();
+            var openReq = new ProtoWriter(32);
+            openReq.WriteStringField(1, "Open");
+            openReq.WriteBoolField(3, true);
+            var openRes = await openFile!.InvokeAsync(openReq.WrittenMemory, ctx).ConfigureAwait(false);
+            var or = new ProtoReader(openRes.Span);
+            while (or.TryReadTag(out var f, out var wt)) { if (f == 1) { openDialogPaths.Add(or.ReadString()); } else { or.SkipField(wt); } }
 
             Assert.True(registry.TryGet("__cails.dialog", "SaveFile", out var saveFile));
-            var saveRes = await saveFile!.InvokeAsync(JsonDocument.Parse("""[{"defaultFileName":"out.txt"}]""").RootElement, ctx).ConfigureAwait(false);
-            saveDialogPath = saveRes.GetString();
+            var saveReq = new ProtoWriter(32);
+            saveReq.WriteStringField(3, "out.txt");
+            var saveRes = await saveFile!.InvokeAsync(saveReq.WrittenMemory, ctx).ConfigureAwait(false);
+            saveDialogPath = DesktopProtoCodecs.DecodeString(saveRes.Span);
 
             Assert.True(registry.TryGet("__cails.dialog", "Message", out var msgDlg));
-            var msgRes = await msgDlg!.InvokeAsync(JsonDocument.Parse("""[{"title":"Hi","message":"Confirm?"}]""").RootElement, ctx).ConfigureAwait(false);
-            msgConfirmed = msgRes.GetBoolean();
+            var msgReq = new ProtoWriter(32);
+            msgReq.WriteStringField(1, "Hi");
+            msgReq.WriteStringField(2, "Confirm?");
+            var msgRes = await msgDlg!.InvokeAsync(msgReq.WrittenMemory, ctx).ConfigureAwait(false);
+            msgConfirmed = DesktopProtoCodecs.DecodeBool(msgRes.Span);
 
-            // Built-in __cails.clipboard RPCs
+            // Built-in __cails.clipboard binary gRPC calls
             Assert.True(registry.TryGet("__cails.clipboard", "SetText", out var setClip));
             Assert.True(registry.TryGet("__cails.clipboard", "GetText", out var getClip));
-            var clipArg = JsonSerializer.SerializeToElement<IReadOnlyList<string>>([UnicodeSample], CailsDesktopJsonContext.Default.IReadOnlyListString);
-            await setClip!.InvokeAsync(clipArg, ctx).ConfigureAwait(false);
-            var clipRes = await getClip!.InvokeAsync(JsonDocument.Parse("[]").RootElement, ctx).ConfigureAwait(false);
-            clipboardRoundTrip = clipRes.GetString();
+            await setClip!.InvokeAsync(DesktopProtoCodecs.EncodeString(UnicodeSample), ctx).ConfigureAwait(false);
+            var clipRes = await getClip!.InvokeAsync(ReadOnlyMemory<byte>.Empty, ctx).ConfigureAwait(false);
+            clipboardRoundTrip = DesktopProtoCodecs.DecodeString(clipRes.Span);
 
-            // Built-in __cails.screen RPCs
+            // Built-in __cails.screen binary gRPC calls
             Assert.True(registry.TryGet("__cails.screen", "GetPrimary", out var getPrimary));
-            primaryScreenJson = (await getPrimary!.InvokeAsync(JsonDocument.Parse("[]").RootElement, ctx).ConfigureAwait(false)).GetRawText();
+            var screenRes = await getPrimary!.InvokeAsync(ReadOnlyMemory<byte>.Empty, ctx).ConfigureAwait(false);
+            var sr = new ProtoReader(screenRes.Span);
+            if (sr.TryReadTag(out var sf, out _) && sf == 1) { primaryScreenId = sr.ReadString(); }
 
-            // Forward OS theme change and OS file drop -> JS event bus
+            // Forward OS theme change & OS file drop through Mediator -> binary gRPC Notification frames
             platform.SimulateThemeChange(WindowTheme.Light);
             await win.SimulateFileDropAsync(["/tmp/file 1.txt", "/tmp/doc.pdf"], 12.5, 34.0, ct).ConfigureAwait(false);
-            await Task.Delay(30, ct).ConfigureAwait(false);
+            await Task.Delay(40, ct).ConfigureAwait(false);
 
-            var messages = win.MockWebView.SentMessagesToJs;
-            observedThemeJs = messages.FirstOrDefault(static s => s.Contains("cails:theme-changed", StringComparison.Ordinal));
-            observedDropJs = messages.FirstOrDefault(static s => s.Contains("cails:file-drop", StringComparison.Ordinal));
+            var decoded = win.MockWebView.SentMessagesToJs.Select(GrpcEnvelopeCodec.Deserialize).ToList();
+            observedThemeEnv = decoded.FirstOrDefault(static e => e.Kind == GrpcWireKind.Notification && e.Path == "cails:theme-changed");
+            observedDropEnv = decoded.FirstOrDefault(static e => e.Kind == GrpcWireKind.Notification && e.Path == "cails:file-drop");
             app.Quit(0);
         });
 
@@ -169,15 +180,17 @@ public sealed class ClipboardScreenThemeAndDropTests
         Assert.Equal(0, exitCode);
         Assert.Equal("Desktop Title", updatedTitle);
         Assert.Equal(1, dragCount);
-        Assert.Contains("/tmp/a.txt", openDialogJson);
+        Assert.Equal(["/tmp/a.txt", "/tmp/b.txt"], openDialogPaths);
         Assert.Equal("/tmp/out.txt", saveDialogPath);
         Assert.True(msgConfirmed);
         Assert.Equal(UnicodeSample, clipboardRoundTrip);
-        Assert.Contains("isPrimary", primaryScreenJson, StringComparison.OrdinalIgnoreCase);
+        Assert.False(string.IsNullOrWhiteSpace(primaryScreenId));
         Assert.Equal(["/tmp/file 1.txt", "/tmp/doc.pdf"], droppedInCs);
-        Assert.NotNull(observedThemeJs);
-        Assert.Contains("light", observedThemeJs, StringComparison.OrdinalIgnoreCase);
-        Assert.NotNull(observedDropJs);
-        Assert.Contains("/tmp/file 1.txt", observedDropJs, StringComparison.Ordinal);
+        Assert.NotNull(observedThemeEnv);
+        Assert.Equal("light", DesktopProtoCodecs.DecodeString(observedThemeEnv!.UnpackMessageBytes().Span));
+        Assert.NotNull(observedDropEnv);
+        var dr = new ProtoReader(observedDropEnv!.UnpackMessageBytes().Span);
+        Assert.True(dr.TryReadTag(out var df, out _) && df == 1);
+        Assert.Equal("/tmp/file 1.txt", dr.ReadString());
     }
 }

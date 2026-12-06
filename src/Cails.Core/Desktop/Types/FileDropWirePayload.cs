@@ -1,14 +1,8 @@
-using System.Text.Json.Serialization;
+using Cails.Core.Mediator.Types;
 
 namespace Cails.Core.Desktop.Types;
 
 /// <summary>
-/// Wire payload emitted on the <c>cails:file-drop</c> event channel when OS files are dropped onto a window.
+/// Mediator notification payload broadcast over the bridge when OS files are dropped onto a window (<c>cails:file-drop</c>).
 /// </summary>
-/// <param name="Paths">Verified local filesystem paths.</param>
-/// <param name="X">Horizontal window drop coordinate.</param>
-/// <param name="Y">Vertical window drop coordinate.</param>
-public sealed record FileDropWirePayload(
-    [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths,
-    [property: JsonPropertyName("x")] double X,
-    [property: JsonPropertyName("y")] double Y);
+public sealed record FileDropWirePayload(IReadOnlyList<string> Paths, double X, double Y) : INotification;

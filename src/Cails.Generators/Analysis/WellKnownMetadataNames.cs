@@ -7,9 +7,14 @@ internal static class WellKnownMetadataNames
     public const string CailsIgnoreAttribute = "Cails.Core.Attributes.CailsIgnoreAttribute";
     public const string CailsErrorCodeAttribute = "Cails.Core.Attributes.CailsErrorCodeAttribute";
     public const string CailsEventAttribute = "Cails.Core.Attributes.CailsEventAttribute";
+    public const string CailsFieldAttribute = "Cails.Core.Attributes.CailsFieldAttribute";
     public const string CailsInt64AsStringAttribute = "Cails.Core.Attributes.CailsInt64AsStringAttribute";
     public const string CallContext = "Cails.Core.Bridge.Invocation.CallContext";
     public const string CailsException = "Cails.Core.Exceptions.CailsException";
+    public const string IRequestHandlerOf2 = "Cails.Core.Mediator.IRequestHandler`2";
+    public const string IStreamRequestHandlerOf2 = "Cails.Core.Mediator.IStreamRequestHandler`2";
+    public const string INotificationHandlerOf1 = "Cails.Core.Mediator.INotificationHandler`1";
+    public const string INotification = "Cails.Core.Mediator.Types.INotification";
     public const string CancellationToken = "System.Threading.CancellationToken";
     public const string Task = "System.Threading.Tasks.Task";
     public const string TaskOfT = "System.Threading.Tasks.Task`1";

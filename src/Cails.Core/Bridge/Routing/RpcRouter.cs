@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Cails.Core.Bridge.Cancellation;
 using Cails.Core.Bridge.Errors;
 using Cails.Core.Bridge.Invocation;
@@ -14,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Cails.Core.Bridge.Routing;
 
 /// <summary>
-/// Reflection-free <see cref="IRpcRouter"/> dispatching unary and streaming RPC calls inside per-call DI scopes.
+/// Reflection-free <see cref="IRpcRouter"/> dispatching binary Protobuf unary and server-streaming gRPC calls inside per-call DI scopes.
 /// </summary>
 public sealed class RpcRouter : IRpcRouter
 {
@@ -44,7 +43,7 @@ public sealed class RpcRouter : IRpcRouter
 
     /// <inheritdoc />
     public async Task HandleFrameAsync(
-        WireFramePayload frame,
+        GrpcEnvelopePayload frame,
         string windowId,
         Uri origin,
         IWebViewHandle webView,
@@ -52,25 +51,24 @@ public sealed class RpcRouter : IRpcRouter
     {
         ArgumentNullException.ThrowIfNull(frame);
 
-        if (frame.Kind == WireFrameKind.Cancel && !string.IsNullOrWhiteSpace(frame.Id))
+        if (frame.Kind == GrpcWireKind.Cancel && !string.IsNullOrWhiteSpace(frame.Id))
         {
             _activeCalls.TryCancel(frame.Id);
             return;
         }
 
-        if (frame.Kind != WireFrameKind.Call || string.IsNullOrWhiteSpace(frame.Id))
+        if (frame.Kind is not (GrpcWireKind.UnaryCall or GrpcWireKind.ServerStreamCall) || string.IsNullOrWhiteSpace(frame.Id))
         {
             return;
         }
 
         var callId = frame.Id;
-        var serviceName = frame.Service ?? string.Empty;
-        var methodName = frame.Method ?? string.Empty;
+        var path = frame.Path ?? string.Empty;
 
-        if (!_registry.TryGet(serviceName, methodName, out var invoker) || invoker is null)
+        if (!_registry.TryGetByPath(path, out var invoker) || invoker is null)
         {
-            var err = new WireErrorPayload("UNKNOWN_METHOD", $"Service method '{serviceName}.{methodName}' is not registered.");
-            await SafePostAsync(webView, WireFramePayload.CreateError(callId, err)).ConfigureAwait(false);
+            var err = new GrpcErrorPayload(GrpcStatusCode.Unimplemented, "UNKNOWN_METHOD", $"gRPC method '{path}' is not registered.");
+            await SafePostAsync(webView, GrpcEnvelopePayload.CreateTrailers(callId, err)).ConfigureAwait(false);
             return;
         }
 
@@ -78,46 +76,40 @@ public sealed class RpcRouter : IRpcRouter
         await using var scope = _rootServices.CreateAsyncScope();
 
         var context = new CallContext(callId, windowId, origin, scope.ServiceProvider, tracking.Token);
-        var args = frame.Args ?? EmptyArgs();
+        var requestProto = frame.UnpackMessageBytes();
 
-        if (invoker.IsStreaming)
+        if (invoker.IsStreaming || frame.Kind == GrpcWireKind.ServerStreamCall)
         {
-            await _streamDispatcher.DispatchAsync(invoker, args, context, webView).ConfigureAwait(false);
+            await _streamDispatcher.DispatchAsync(invoker, requestProto, context, webView).ConfigureAwait(false);
             return;
         }
 
         try
         {
-            var result = await invoker.InvokeAsync(args, context).ConfigureAwait(false);
-            await SafePostAsync(webView, WireFramePayload.CreateReply(callId, result)).ConfigureAwait(false);
+            var resultProto = await invoker.InvokeAsync(requestProto, context).ConfigureAwait(false);
+            await SafePostAsync(webView, GrpcEnvelopePayload.CreateUnaryReply(callId, resultProto.Span)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             if (ex is not CailsException && ex is not OperationCanceledException)
             {
-                _logger.RpcInvocationFailed(serviceName, methodName, callId, ex);
+                _logger.RpcInvocationFailed(invoker.ServiceName, invoker.MethodName, callId, ex);
             }
 
             var mapped = _exceptionMapper.Map(ex);
-            await SafePostAsync(webView, WireFramePayload.CreateError(callId, mapped)).ConfigureAwait(false);
+            await SafePostAsync(webView, GrpcEnvelopePayload.CreateTrailers(callId, mapped)).ConfigureAwait(false);
         }
     }
 
-    private static async ValueTask SafePostAsync(IWebViewHandle webView, WireFramePayload frame)
+    private static async ValueTask SafePostAsync(IWebViewHandle webView, GrpcEnvelopePayload frame)
     {
         try
         {
-            await webView.PostMessageJsonAsync(WireFrameCodec.Serialize(frame), CancellationToken.None).ConfigureAwait(false);
+            await webView.PostMessageJsonAsync(GrpcEnvelopeCodec.Serialize(frame), CancellationToken.None).ConfigureAwait(false);
         }
         catch (ObjectDisposedException)
         {
             // Window or dispatcher disposed while response was in flight.
         }
-    }
-
-    private static JsonElement EmptyArgs()
-    {
-        using var doc = JsonDocument.Parse("[]");
-        return doc.RootElement.Clone();
     }
 }

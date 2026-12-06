@@ -1,5 +1,6 @@
 using System.Text;
 using Cails.Generators.Models;
+using Cails.Generators.Models.Types;
 
 namespace Cails.Generators.Emission;
 
@@ -38,8 +39,29 @@ internal static class CSharpServiceExtensionsEmitter
               .Append(svc.CSharpFullType).Append("), serviceLifetime));\n");
         }
 
-        sb.Append("        services.AddSingleton<global::System.Text.Json.Serialization.JsonSerializerContext>(CailsGeneratedJsonContext.Default);\n");
-        sb.Append("        services.AddSingleton<global::Cails.Core.Bridge.Invocation.IServiceInvokerRegistrar, CailsGeneratedInvokerRegistrar>();\n");
+        foreach (var h in model.MediatorHandlers)
+        {
+            var iface = h.Kind switch
+            {
+                MediatorHandlerKind.Request => $"global::Cails.Core.Mediator.IRequestHandler<{h.MessageFullType}, {h.ResponseFullType}>",
+                MediatorHandlerKind.Stream => $"global::Cails.Core.Mediator.IStreamRequestHandler<{h.MessageFullType}, {h.ResponseFullType}>",
+                _ => $"global::Cails.Core.Mediator.INotificationHandler<{h.MessageFullType}>",
+            };
+
+            if (h.Kind == MediatorHandlerKind.Notification)
+            {
+                sb.Append("        services.Add(new ServiceDescriptor(typeof(").Append(iface).Append("), typeof(").Append(h.HandlerFullType).Append("), serviceLifetime));\n");
+            }
+            else
+            {
+                sb.Append("        services.TryAdd(new ServiceDescriptor(typeof(").Append(iface).Append("), typeof(").Append(h.HandlerFullType).Append("), serviceLifetime));\n");
+            }
+        }
+
+        sb.Append("        services.AddSingleton<global::Cails.Core.Bridge.Errors.IProtoDetailsCodec>(CailsGeneratedProtoCodecs.Default);\n");
+        sb.Append("        services.AddSingleton<CailsGeneratedInvokerRegistrar>();\n");
+        sb.Append("        services.AddSingleton<global::Cails.Core.Bridge.Invocation.IServiceInvokerRegistrar>(static sp => sp.GetRequiredService<CailsGeneratedInvokerRegistrar>());\n");
+        sb.Append("        services.AddSingleton<global::Cails.Core.Mediator.IMediatorRegistrar>(static sp => sp.GetRequiredService<CailsGeneratedInvokerRegistrar>());\n");
         sb.Append("        return services;\n");
         sb.Append("    }\n");
         sb.Append("}\n");

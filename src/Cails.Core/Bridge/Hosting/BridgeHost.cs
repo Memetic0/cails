@@ -7,7 +7,7 @@ using Cails.Core.Bridge.Protocol;
 using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.Bridge.Routing;
 using Cails.Core.Desktop;
-using Cails.Core.Events;
+using Cails.Core.Mediator;
 using Cails.Core.Security;
 using Cails.Core.Windowing;
 using Cails.Platform.Abstractions.Dispatching;
@@ -19,7 +19,7 @@ namespace Cails.Core.Bridge.Hosting;
 
 /// <summary>
 /// Default <see cref="IBridgeHost"/> automatically wiring every window managed by <see cref="IWindowManager"/>
-/// to the in-memory asset pipeline, security guards, RPC router, event bus, and cancellation cleanup.
+/// to the in-memory asset pipeline, security guards, binary gRPC router, Mediator notifications, and cancellation cleanup.
 /// </summary>
 public sealed class BridgeHost : IBridgeHost
 {
@@ -29,7 +29,7 @@ public sealed class BridgeHost : IBridgeHost
     private readonly IBridgeSecurityGuard _securityGuard;
     private readonly INavigationPolicy _navigationPolicy;
     private readonly IRpcRouter _rpcRouter;
-    private readonly IEventBus _eventBus;
+    private readonly IMediator _mediator;
     private readonly IActiveCallTracker _activeCalls;
     private readonly DesktopEventForwarder? _desktopForwarder;
     private readonly ConcurrentDictionary<string, byte> _attachedWindows = new(StringComparer.Ordinal);
@@ -44,7 +44,7 @@ public sealed class BridgeHost : IBridgeHost
         IBridgeSecurityGuard securityGuard,
         INavigationPolicy navigationPolicy,
         IRpcRouter rpcRouter,
-        IEventBus eventBus,
+        IMediator mediator,
         IActiveCallTracker activeCalls,
         DesktopEventForwarder? desktopForwarder = null)
     {
@@ -54,7 +54,7 @@ public sealed class BridgeHost : IBridgeHost
         _securityGuard = securityGuard ?? throw new ArgumentNullException(nameof(securityGuard));
         _navigationPolicy = navigationPolicy ?? throw new ArgumentNullException(nameof(navigationPolicy));
         _rpcRouter = rpcRouter ?? throw new ArgumentNullException(nameof(rpcRouter));
-        _eventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
+        _mediator = mediator ?? throw new ArgumentNullException(nameof(mediator));
         _activeCalls = activeCalls ?? throw new ArgumentNullException(nameof(activeCalls));
         _desktopForwarder = desktopForwarder;
 
@@ -118,26 +118,23 @@ public sealed class BridgeHost : IBridgeHost
             return;
         }
 
-        WireFramePayload frame;
+        GrpcEnvelopePayload frame;
         try
         {
-            frame = WireFrameCodec.Deserialize(args.MessageJson);
+            frame = GrpcEnvelopeCodec.Deserialize(args.MessageJson);
         }
         catch (FormatException)
         {
             return;
         }
-        catch (System.Text.Json.JsonException)
-        {
-            return;
-        }
 
-        if (frame.Kind == WireFrameKind.Event && !string.IsNullOrWhiteSpace(frame.Name))
+        if (frame.Kind == GrpcWireKind.Notification && !string.IsNullOrWhiteSpace(frame.Path))
         {
-            _ = Task.Run(() => _eventBus.DispatchFromJavaScriptAsync(
+            var payloadProto = frame.UnpackMessageBytes();
+            _ = Task.Run(() => _mediator.DispatchFromJavaScriptAsync(
                 args.WindowId,
-                frame.Name,
-                frame.Data ?? default,
+                frame.Path,
+                payloadProto,
                 frame.Scope,
                 _shutdownCts.Token));
             return;

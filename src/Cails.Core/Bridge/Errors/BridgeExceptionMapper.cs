@@ -1,6 +1,4 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using Cails.Core.Bridge.Protocol.Serialization;
+using Cails.Core.Bridge.Protobuf;
 using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.Exceptions;
 using Cails.Core.Security.Types;
@@ -9,37 +7,36 @@ namespace Cails.Core.Bridge.Errors;
 
 /// <summary>
 /// Default <see cref="IBridgeExceptionMapper"/> translating <see cref="CailsException"/>,
-/// <see cref="OperationCanceledException"/>, and unhandled exceptions with Release redaction
-/// and reflection-free AOT serialization of structured error details.
+/// <see cref="OperationCanceledException"/>, and unhandled exceptions into canonical gRPC trailers
+/// with Release stack redaction and binary Protobuf detail encoding.
 /// </summary>
 public sealed class BridgeExceptionMapper : IBridgeExceptionMapper
 {
     private readonly CailsSecurityOptions _securityOptions;
-    private readonly IReadOnlyList<JsonSerializerContext> _jsonContexts;
+    private readonly IReadOnlyList<IProtoDetailsCodec> _detailsCodecs;
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="BridgeExceptionMapper"/> class.
-    /// </summary>
+    /// <summary>Initializes a new instance of the <see cref="BridgeExceptionMapper"/> class.</summary>
     /// <param name="securityOptions">Security options controlling exception stack trace redaction.</param>
-    /// <param name="jsonContexts">Optional source-generated JSON serializer contexts used to serialize structured error details.</param>
+    /// <param name="detailsCodecs">Optional source-generated Protobuf detail encoders.</param>
     public BridgeExceptionMapper(
         CailsSecurityOptions? securityOptions = null,
-        IEnumerable<JsonSerializerContext>? jsonContexts = null)
+        IEnumerable<IProtoDetailsCodec>? detailsCodecs = null)
     {
         _securityOptions = securityOptions ?? new CailsSecurityOptions();
-        _jsonContexts = jsonContexts is not null ? [.. jsonContexts] : [];
+        _detailsCodecs = detailsCodecs is not null ? [.. detailsCodecs] : [];
     }
 
     /// <inheritdoc />
-    public WireErrorPayload Map(Exception exception)
+    public GrpcErrorPayload Map(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
 
         if (exception is OperationCanceledException)
         {
-            return new WireErrorPayload(
+            return new GrpcErrorPayload(
+                Status: GrpcStatusCode.Cancelled,
                 Code: "CANCELLED",
-                Msg: "The operation was cancelled.",
+                Message: "The operation was cancelled.",
                 Type: nameof(OperationCanceledException));
         }
 
@@ -47,58 +44,74 @@ public sealed class BridgeExceptionMapper : IBridgeExceptionMapper
 
         if (exception is CailsException cailsEx)
         {
-            return new WireErrorPayload(
+            var status = string.Equals(cailsEx.Code, "INVALID_ARGS", StringComparison.Ordinal)
+                ? GrpcStatusCode.InvalidArgument
+                : GrpcStatusCode.FailedPrecondition;
+
+            return new GrpcErrorPayload(
+                Status: status,
                 Code: cailsEx.Code,
-                Msg: cailsEx.Message,
+                Message: cailsEx.Message,
                 Type: cailsEx.GetType().Name,
-                Details: SerializeDetails(cailsEx.Details),
+                DetailsProto: EncodeDetails(cailsEx.Details),
                 Stack: includeStack ? cailsEx.StackTrace : null);
         }
 
+        var mappedStatus = exception switch
+        {
+            ArgumentException => GrpcStatusCode.InvalidArgument,
+            KeyNotFoundException => GrpcStatusCode.NotFound,
+            UnauthorizedAccessException => GrpcStatusCode.PermissionDenied,
+            NotImplementedException => GrpcStatusCode.Unimplemented,
+            TimeoutException => GrpcStatusCode.DeadlineExceeded,
+            _ => GrpcStatusCode.Internal,
+        };
+
         if (includeStack)
         {
-            return new WireErrorPayload(
+            return new GrpcErrorPayload(
+                Status: mappedStatus,
                 Code: "INTERNAL_ERROR",
-                Msg: exception.Message,
+                Message: exception.Message,
                 Type: exception.GetType().Name,
                 Stack: exception.StackTrace);
         }
 
-        return new WireErrorPayload(
+        return new GrpcErrorPayload(
+            Status: mappedStatus,
             Code: "INTERNAL_ERROR",
-            Msg: "An unexpected internal error occurred.",
+            Message: "An unexpected internal error occurred.",
             Type: "InternalError",
             Stack: null);
     }
 
-    private JsonElement? SerializeDetails(object? details)
+    private ReadOnlyMemory<byte> EncodeDetails(object? details)
     {
         if (details is null)
         {
-            return null;
+            return ReadOnlyMemory<byte>.Empty;
         }
 
-        if (details is JsonElement element)
+        if (details is byte[] rawBytes)
         {
-            return element.Clone();
+            return rawBytes;
         }
 
-        var runtimeType = details.GetType();
-        foreach (var ctx in _jsonContexts)
+        if (details is ReadOnlyMemory<byte> mem)
         {
-            var typeInfo = ctx.GetTypeInfo(runtimeType);
-            if (typeInfo is not null)
+            return mem;
+        }
+
+        foreach (var codec in _detailsCodecs)
+        {
+            if (codec.TryEncodeDetails(details, out var encoded))
             {
-                return JsonSerializer.SerializeToElement(details, typeInfo);
+                return encoded;
             }
         }
 
-        var fallbackInfo = CailsProtocolJsonContext.Default.GetTypeInfo(runtimeType);
-        if (fallbackInfo is not null)
-        {
-            return JsonSerializer.SerializeToElement(details, fallbackInfo);
-        }
-
-        return JsonSerializer.SerializeToElement(details.ToString() ?? string.Empty, CailsProtocolJsonContext.Default.String);
+        var w = new ProtoWriter(64);
+        w.WriteStringField(1, details.ToString() ?? string.Empty);
+        return w.WrittenMemory;
     }
 }

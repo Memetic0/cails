@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Cails.Generators.Analysis;
 using Cails.Generators.Models;
@@ -17,34 +18,30 @@ internal static class CSharpMethodInvokerEmitter
 
         if (isStream)
         {
-            sb.Append("(args, ctx) => InvokeStream_").Append(Sanitize(svc.ServiceName)).Append('_').Append(Sanitize(method.ExposedName)).Append("(args, ctx)));\n");
+            sb.Append("(req, ctx) => InvokeStream_").Append(Sanitize(svc.ServiceName)).Append('_').Append(Sanitize(method.ExposedName)).Append("(req, ctx)));\n");
             return;
         }
 
         var isAsync = method.ReturnKind is MethodReturnKind.TaskVoid or MethodReturnKind.TaskValue
             or MethodReturnKind.ValueTaskVoid or MethodReturnKind.ValueTaskValue;
-        sb.Append(isAsync ? "async (args, ctx) =>\n" : "(args, ctx) =>\n");
+        sb.Append(isAsync ? "async (req, ctx) =>\n" : "(req, ctx) =>\n");
         sb.Append("        {\n");
         AppendArgumentExtraction(sb, svc, method, "            ");
-        var callArgs = BuildCallArgumentList(method);
-        AppendInvocationAndReturn(sb, method, callArgs, "            ");
+        AppendInvocationAndReturn(sb, method, BuildCallArgumentList(method), "            ");
         sb.Append("        }));\n");
     }
 
     public static void AppendStreamHelper(StringBuilder sb, ServiceModel svc, MethodModel method)
     {
-        sb.Append("\n    private static async global::System.Collections.Generic.IAsyncEnumerable<global::System.Text.Json.JsonElement> InvokeStream_")
+        sb.Append("\n    private static async global::System.Collections.Generic.IAsyncEnumerable<global::System.ReadOnlyMemory<byte>> InvokeStream_")
           .Append(Sanitize(svc.ServiceName)).Append('_').Append(Sanitize(method.ExposedName))
-          .Append("(global::System.Text.Json.JsonElement args, global::Cails.Core.Bridge.Invocation.CallContext ctx)\n");
-        sb.Append("    {\n");
+          .Append("(global::System.ReadOnlyMemory<byte> req, global::Cails.Core.Bridge.Invocation.CallContext ctx)\n    {\n");
         AppendArgumentExtraction(sb, svc, method, "        ");
-        var callArgs = BuildCallArgumentList(method);
-        sb.Append("        await foreach (var item in svc.").Append(method.CSharpName).Append('(').Append(callArgs)
-          .Append(").WithCancellation(ctx.CancellationToken).ConfigureAwait(false))\n");
-        sb.Append("        {\n");
-        sb.Append("            yield return ").Append(CSharpValueCodecEmitter.BuildSerializeExpr("item", method.ReturnType!)).Append(";\n");
-        sb.Append("        }\n");
-        sb.Append("    }\n");
+        sb.Append("        await foreach (var item in svc.").Append(method.CSharpName).Append('(')
+          .Append(BuildCallArgumentList(method)).Append(").WithCancellation(ctx.CancellationToken).ConfigureAwait(false))\n        {\n");
+        sb.Append("            var w = new global::Cails.Core.Bridge.Protobuf.ProtoWriter(64);\n");
+        AppendWriteReturnValue(sb, "item", method.ReturnType!, "            ");
+        sb.Append("            yield return w.WrittenMemory;\n        }\n    }\n");
     }
 
     private static void AppendArgumentExtraction(StringBuilder sb, ServiceModel svc, MethodModel method, string indent)
@@ -52,29 +49,50 @@ internal static class CSharpMethodInvokerEmitter
         sb.Append(indent).Append("var svc = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<")
           .Append(svc.CSharpFullType).Append(">(ctx.RequestServices);\n");
 
-        if (method.Parameters.Any(p => p.SpecialKind == SpecialParamKind.None))
-        {
-            sb.Append(indent).Append("var argCount = args.ValueKind == global::System.Text.Json.JsonValueKind.Array ? args.GetArrayLength() : 0;\n");
-        }
-
-        var wireIdx = 0;
+        var wireParams = new List<(int Index, ParameterModel Param)>();
         for (var i = 0; i < method.Parameters.Length; i++)
         {
-            var p = method.Parameters[i];
-            if (p.SpecialKind != SpecialParamKind.None) { continue; }
+            if (method.Parameters[i].SpecialKind == SpecialParamKind.None) { wireParams.Add((i, method.Parameters[i])); }
+        }
 
-            var varName = $"p{i}";
-            sb.Append(indent).Append(p.Type.CSharpType).Append(' ').Append(varName).Append(";\n");
-            sb.Append(indent).Append("if (").Append(wireIdx).Append(" < argCount && args[").Append(wireIdx)
-              .Append("].ValueKind != global::System.Text.Json.JsonValueKind.Undefined)\n");
-            sb.Append(indent).Append("{\n");
-            CSharpValueCodecEmitter.AppendDeserializeAssignment(sb, varName, $"args[{wireIdx}]", p.Type, indent + "    ");
-            sb.Append(indent).Append("}\n");
-            sb.Append(indent).Append("else\n");
-            sb.Append(indent).Append("{\n");
+        if (wireParams.Count == 0) { return; }
+
+        foreach (var (idx, p) in wireParams)
+        {
+            var idxStr = idx.ToString(CultureInfo.InvariantCulture);
+            var init = p.Type.IsNullable ? "default" : "default!";
+            sb.Append(indent).Append(p.Type.CSharpType).Append(" p").Append(idxStr)
+              .Append(" = ").Append(init).Append("; var h").Append(idxStr).Append(" = false;\n");
+        }
+
+        sb.Append(indent).Append("if (!req.IsEmpty)\n").Append(indent).Append("{\n");
+        sb.Append(indent).Append("    var r = new global::Cails.Core.Bridge.Protobuf.ProtoReader(req.Span);\n");
+        sb.Append(indent).Append("    while (r.TryReadTag(out var f, out var wt))\n").Append(indent).Append("    {\n");
+        sb.Append(indent).Append("        switch (f)\n").Append(indent).Append("        {\n");
+        foreach (var (idx, p) in wireParams)
+        {
+            var idxStr = idx.ToString(CultureInfo.InvariantCulture);
+            var tagStr = p.FieldTag.ToString(CultureInfo.InvariantCulture);
+            var readExpr = p.Type.IsReadOnlyMemoryByte
+                ? "new global::System.ReadOnlyMemory<byte>(r.ReadBytes())"
+                : $"CailsGeneratedProtoCodecs.ReadField_{p.Type.JsonTypePropertyName}(ref r)";
+            sb.Append(indent).Append("            case ").Append(tagStr).Append(": p").Append(idxStr)
+              .Append(" = ").Append(readExpr).Append("; h").Append(idxStr).Append(" = true; break;\n");
+        }
+
+        sb.Append(indent).Append("            default: r.SkipField(wt); break;\n        }\n    }\n").Append(indent).Append("}\n");
+
+        foreach (var (idx, p) in wireParams)
+        {
+            var idxStr = idx.ToString(CultureInfo.InvariantCulture);
+            sb.Append(indent).Append("if (!h").Append(idxStr).Append(")\n").Append(indent).Append("{\n");
             if (p.HasDefault)
             {
-                sb.Append(indent).Append("    ").Append(varName).Append(" = ").Append(p.CSharpDefaultExpr ?? "default").Append(";\n");
+                sb.Append(indent).Append("    p").Append(idxStr).Append(" = ").Append(p.CSharpDefaultExpr ?? "default").Append(";\n");
+            }
+            else if (p.Type.IsNullable)
+            {
+                sb.Append(indent).Append("    p").Append(idxStr).Append(" = default;\n");
             }
             else
             {
@@ -83,7 +101,6 @@ internal static class CSharpMethodInvokerEmitter
             }
 
             sb.Append(indent).Append("}\n");
-            wireIdx++;
         }
     }
 
@@ -96,7 +113,7 @@ internal static class CSharpMethodInvokerEmitter
             {
                 SpecialParamKind.CancellationToken => "ctx.CancellationToken",
                 SpecialParamKind.CallContext => "ctx",
-                _ => $"p{i}",
+                _ => "p" + i.ToString(CultureInfo.InvariantCulture),
             });
         }
 
@@ -110,23 +127,46 @@ internal static class CSharpMethodInvokerEmitter
         {
             case MethodReturnKind.Void:
                 sb.Append(indent).Append(call).Append(";\n");
-                sb.Append(indent).Append("return global::System.Threading.Tasks.ValueTask.FromResult<global::System.Text.Json.JsonElement>(default);\n");
+                sb.Append(indent).Append("return global::System.Threading.Tasks.ValueTask.FromResult(global::System.ReadOnlyMemory<byte>.Empty);\n");
                 break;
             case MethodReturnKind.SyncValue:
                 sb.Append(indent).Append("var result = ").Append(call).Append(";\n");
-                sb.Append(indent).Append("return global::System.Threading.Tasks.ValueTask.FromResult(").Append(CSharpValueCodecEmitter.BuildSerializeExpr("result", method.ReturnType!)).Append(");\n");
+                sb.Append(indent).Append("var w = new global::Cails.Core.Bridge.Protobuf.ProtoWriter(64);\n");
+                AppendWriteReturnValue(sb, "result", method.ReturnType!, indent);
+                sb.Append(indent).Append("return global::System.Threading.Tasks.ValueTask.FromResult(w.WrittenMemory);\n");
                 break;
             case MethodReturnKind.TaskVoid:
             case MethodReturnKind.ValueTaskVoid:
                 sb.Append(indent).Append("await ").Append(call).Append(".ConfigureAwait(false);\n");
-                sb.Append(indent).Append("return default;\n");
+                sb.Append(indent).Append("return global::System.ReadOnlyMemory<byte>.Empty;\n");
                 break;
             case MethodReturnKind.TaskValue:
             case MethodReturnKind.ValueTaskValue:
                 sb.Append(indent).Append("var result = await ").Append(call).Append(".ConfigureAwait(false);\n");
-                sb.Append(indent).Append("return ").Append(CSharpValueCodecEmitter.BuildSerializeExpr("result", method.ReturnType!)).Append(";\n");
+                sb.Append(indent).Append("var w = new global::Cails.Core.Bridge.Protobuf.ProtoWriter(64);\n");
+                AppendWriteReturnValue(sb, "result", method.ReturnType!, indent);
+                sb.Append(indent).Append("return w.WrittenMemory;\n");
                 break;
         }
+    }
+
+    private static void AppendWriteReturnValue(StringBuilder sb, string varExpr, TypeUsageModel type, string indent)
+    {
+        if (type.IsReadOnlyMemoryByte)
+        {
+            sb.Append(type.IsNullable
+                ? $"{indent}if ({varExpr}.HasValue) {{ w.WriteBytesField(1, {varExpr}.Value.Span); }}\n"
+                : $"{indent}w.WriteBytesField(1, {varExpr}.Span);\n");
+            return;
+        }
+
+        if (type.IsNullable)
+        {
+            sb.Append($"{indent}if ({varExpr} is not null) {{ CailsGeneratedProtoCodecs.WriteField_{type.JsonTypePropertyName}(w, 1, {varExpr}); }}\n");
+            return;
+        }
+
+        sb.Append($"{indent}CailsGeneratedProtoCodecs.WriteField_{type.JsonTypePropertyName}(w, 1, {varExpr});\n");
     }
 
     private static string Sanitize(string value)

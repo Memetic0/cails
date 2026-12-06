@@ -26,7 +26,19 @@ internal static class ConformanceAssets
         ["/conformance.mjs"] = new(Encoding.UTF8.GetBytes("""
             import { esModuleMarker } from "/helper.mjs";
 
+            function readInt(r) {
+              let v = 0; let t = r.nextTag();
+              while (t) { if (t[0] === 1) v = r.readInt32(); else r.skipField(t[1]); t = r.nextTag(); }
+              return v;
+            }
+            function readStr(r) {
+              let v = ""; let t = r.nextTag();
+              while (t) { if (t[0] === 1) v = r.readString(); else r.skipField(t[1]); t = r.nextTag(); }
+              return v;
+            }
+
             async function runConformance() {
+              const { ProtoWriter } = window.__cails;
               const report = {
                 isSecureContext: Boolean(window.isSecureContext),
                 origin: window.location.origin,
@@ -44,19 +56,20 @@ internal static class ConformanceAssets
               };
 
               try {
-                // 1. Unary RPC
-                report.unarySum = await window.__cails.call("Math", "Add", [20, 22]);
+                // 1. Binary Protobuf Unary gRPC
+                const addReq = new ProtoWriter().writeInt32Field(1, 20).writeInt32Field(2, 22).finish();
+                report.unarySum = await window.__cails.unary("/Math/Add", addReq, readInt);
 
-                // 2. Typed CailsError propagation
+                // 2. Typed CailsError propagation over gRPC trailers
                 try {
-                  await window.__cails.call("Math", "Fail", []);
+                  await window.__cails.unary("/Math/Fail", new Uint8Array(), () => 0);
                 } catch (err) {
                   report.errorCode = err && err.code ? String(err.code) : "NO_CODE";
                 }
 
                 // 3. AbortSignal cancellation
                 const ac = new AbortController();
-                const slowPromise = window.__cails.call("Math", "Slow", [], { signal: ac.signal });
+                const slowPromise = window.__cails.unary("/Math/Slow", new Uint8Array(), readInt, { signal: ac.signal });
                 setTimeout(() => ac.abort(), 30);
                 try {
                   await slowPromise;
@@ -64,10 +77,11 @@ internal static class ConformanceAssets
                   report.abortCancelled = Boolean(err && (err.name === "AbortError" || err.code === "CANCELLED"));
                 }
 
-                // 4. 100-item IAsyncEnumerable stream
+                // 4. 100-item binary Protobuf gRPC server stream
                 let count = 0;
                 let sum = 0;
-                for await (const item of window.__cails.stream("Math", "Range", [100])) {
+                const rangeReq = new ProtoWriter().writeInt32Field(1, 100).finish();
+                for await (const item of window.__cails.serverStream("/Math/Range", rangeReq, readInt)) {
                   count++;
                   sum += Number(item);
                 }
@@ -75,7 +89,7 @@ internal static class ConformanceAssets
                 report.streamSum = sum;
 
                 // 5. Binary BlobStore fetch (zero base64)
-                const blobPath = await window.__cails.call("Blob", "Create", []);
+                const blobPath = await window.__cails.unary("/Blob/Create", new Uint8Array(), readStr);
                 const resp = await fetch(blobPath);
                 const bytes = new Uint8Array(await resp.arrayBuffer());
                 report.blobLength = bytes.length;
@@ -83,28 +97,27 @@ internal static class ConformanceAssets
                 for (let i = 0; i < bytes.length; i++) checksum += bytes[i];
                 report.blobChecksum = checksum;
 
-                // 6. Cross-window EventBus ping -> secondary -> pong
+                // 6. Cross-window Mediator binary Protobuf ping -> secondary -> pong
                 report.crossWindowEcho = await new Promise((resolve, reject) => {
-                  const timer = setTimeout(() => reject(new Error("EventBus pong timeout")), 5000);
-                  const off = window.__cails.events.on("conformance:pong", (payload) => {
+                  const timer = setTimeout(() => reject(new Error("Mediator pong timeout")), 5000);
+                  const off = window.__cails.mediator.subscribe("conformance:pong", readStr, (echoed) => {
                     clearTimeout(timer);
                     off();
-                    resolve(String(payload && payload.echoed ? payload.echoed : ""));
+                    resolve(String(echoed));
                   });
-                  // Wait briefly for secondary window subscription if still loading
                   let tries = 0;
                   const sendPing = () => {
-                    window.__cails.events.emit("conformance:ping", { token: "PING_42" }, "secondary");
+                    window.__cails.mediator.publish("conformance:ping", "PING_42", (w, v) => w.writeStringField(1, v), "secondary");
                     if (++tries < 15) setTimeout(sendPing, 60);
                   };
                   sendPing();
                 });
 
-                // 7. Small-payload RPC latency benchmark (30 calls)
+                // 7. Small-payload binary gRPC latency benchmark (30 calls)
                 const samples = [];
                 for (let i = 0; i < 30; i++) {
                   const t0 = performance.now();
-                  await window.__cails.call("Math", "Ping", [i]);
+                  await window.__cails.unary("/Math/Ping", new ProtoWriter().writeInt32Field(1, i).finish(), readInt);
                   samples.push(performance.now() - t0);
                 }
                 samples.sort((a, b) => a - b);
@@ -113,7 +126,7 @@ internal static class ConformanceAssets
                 report.failure = String(err && err.stack ? err.stack : err);
               }
 
-              await window.__cails.call("Conformance", "Report", [JSON.stringify(report)]);
+              await window.__cails.unary("/Conformance/Report", new ProtoWriter().writeStringField(1, JSON.stringify(report)).finish(), () => true);
             }
 
             runConformance();
@@ -130,10 +143,13 @@ internal static class ConformanceAssets
             """), "text/html; charset=utf-8"),
 
         ["/secondary.mjs"] = new(Encoding.UTF8.GetBytes("""
-            window.__cails.events.on("conformance:ping", (payload) => {
-              const token = payload && payload.token ? payload.token : "NONE";
-              window.__cails.events.emit("conformance:pong", { echoed: "ECHO:" + token }, "main");
-            });
+            window.__cails.mediator.subscribe(
+              "conformance:ping",
+              (r) => { let v = "NONE"; let t = r.nextTag(); while (t) { if (t[0] === 1) v = r.readString(); else r.skipField(t[1]); t = r.nextTag(); } return v; },
+              (token) => {
+                window.__cails.mediator.publish("conformance:pong", "ECHO:" + token, (w, v) => w.writeStringField(1, v), "main");
+              }
+            );
             """), "text/javascript; charset=utf-8"),
     });
 }

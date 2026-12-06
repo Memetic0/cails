@@ -7,9 +7,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Cails.Generators.Incremental;
 
 /// <summary>
-/// Incremental Roslyn source generator emitting reflection-free AOT C# service dispatchers,
-/// <c>System.Text.Json</c> serializer contexts, diagnostics (<c>CAILS001</c>–<c>CAILS004</c>),
-/// and deterministic TypeScript binding manifests.
+/// Incremental Roslyn source generator emitting reflection-free AOT binary Protobuf codecs,
+/// gRPC service dispatchers, Mediator handler registrations, <c>.proto</c> schemas,
+/// diagnostics (<c>CAILS001</c>–<c>CAILS004</c>), and deterministic TypeScript binary stubs.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class CailsIncrementalGenerator : IIncrementalGenerator
@@ -28,10 +28,7 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(services, static (spc, service) =>
         {
-            foreach (var diag in service.Diagnostics)
-            {
-                spc.ReportDiagnostic(diag.ToDiagnostic());
-            }
+            foreach (var diag in service.Diagnostics) { spc.ReportDiagnostic(diag.ToDiagnostic()); }
         });
 
         var localErrors = context.SyntaxProvider.ForAttributeWithMetadataName(
@@ -50,6 +47,14 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
             .Select(static (m, _) => m!)
             .WithTrackingName("CailsLocalEvents");
 
+        var mediatorHandlers = context.SyntaxProvider.CreateSyntaxProvider(
+            predicate: static (node, _) => node is ClassDeclarationSyntax { BaseList: not null },
+            transform: static (ctx, ct) => ctx.SemanticModel.GetDeclaredSymbol(ctx.Node, ct) is INamedTypeSymbol sym
+                ? MediatorHandlerScanner.ExtractFromType(sym)
+                : EquatableArray<MediatorHandlerModel>.Empty)
+            .Where(static arr => arr.Length > 0)
+            .WithTrackingName("CailsMediatorHandlers");
+
         var referencedContracts = context.CompilationProvider
             .Select(static (comp, ct) => ReferencedAssemblyScanner.Scan(comp, ct))
             .WithTrackingName("CailsReferencedContracts");
@@ -61,11 +66,13 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
         var combined = services.Collect()
             .Combine(localErrors.Collect())
             .Combine(localEvents.Collect())
+            .Combine(mediatorHandlers.Collect())
             .Combine(referencedContracts)
             .Combine(assemblyName)
             .Select(static (tuple, _) => BuildCombinedModel(
                 tuple.Right,
-                tuple.Left.Left.Left.Left,
+                tuple.Left.Left.Left.Left.Left,
+                tuple.Left.Left.Left.Left.Right,
                 tuple.Left.Left.Left.Right,
                 tuple.Left.Left.Right,
                 tuple.Left.Right))
@@ -73,15 +80,16 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(combined, static (spc, model) =>
         {
-            if (model.Services.Length == 0 && model.Errors.Length == 0 && model.Events.Length == 0)
+            if (model.Services.Length == 0 && model.Errors.Length == 0 && model.Events.Length == 0 && model.MediatorHandlers.Length == 0)
             {
                 return;
             }
 
-            spc.AddSource("CailsGeneratedJsonContext.g.cs", CSharpJsonContextEmitter.Emit(model));
+            var descriptors = CSharpProtoCodecEmitter.CollectAllDescriptors(model);
+            spc.AddSource("CailsGeneratedProtoCodecs.g.cs", CSharpProtoCodecEmitter.Emit(model, descriptors));
             spc.AddSource("CailsGeneratedRegistry.g.cs", CSharpRegistryEmitter.Emit(model));
             spc.AddSource("CailsGeneratedServiceExtensions.g.cs", CSharpServiceExtensionsEmitter.Emit(model));
-            var tsFiles = TypeScriptBundleBuilder.Build(model);
+            var tsFiles = TypeScriptBundleBuilder.Build(model, descriptors);
             spc.AddSource("CailsGeneratedBindingsManifest.g.cs", CSharpManifestEmitter.Emit(tsFiles));
         });
     }
@@ -91,6 +99,7 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
         System.Collections.Immutable.ImmutableArray<ServiceModel> services,
         System.Collections.Immutable.ImmutableArray<ErrorContractModel> localErrors,
         System.Collections.Immutable.ImmutableArray<EventContractModel> localEvents,
+        System.Collections.Immutable.ImmutableArray<EquatableArray<MediatorHandlerModel>> handlerGroups,
         ReferencedContractsModel referenced)
     {
         var sortedServices = services.OrderBy(s => s.ServiceName, StringComparer.Ordinal).ToArray();
@@ -102,10 +111,16 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
         foreach (var ev in referenced.Events) { eventDict[ev.EventName] = ev; }
         foreach (var ev in localEvents) { eventDict[ev.EventName] = ev; }
 
+        var handlers = handlerGroups.SelectMany(static g => g)
+            .OrderBy(h => h.HandlerFullType, StringComparer.Ordinal)
+            .ThenBy(h => h.MessageFullType, StringComparer.Ordinal)
+            .ToArray();
+
         return new CombinedGenerationModel(
             assemblyName,
             new EquatableArray<ServiceModel>(sortedServices),
             new EquatableArray<ErrorContractModel>(errorDict.Values.ToArray()),
-            new EquatableArray<EventContractModel>(eventDict.Values.ToArray()));
+            new EquatableArray<EventContractModel>(eventDict.Values.ToArray()),
+            new EquatableArray<MediatorHandlerModel>(handlers));
     }
 }

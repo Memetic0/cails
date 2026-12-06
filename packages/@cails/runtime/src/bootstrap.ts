@@ -1,4 +1,4 @@
-import { CailsRuntimeClient } from "./client/rpc-client.ts";
+import { CailsRuntimeClient } from "./client/grpc-client.ts";
 import { detectPlatformTransport, type CailsHostGlobals } from "./transport/detect-transport.ts";
 
 interface CailsBootstrapGlobals extends CailsHostGlobals {
@@ -18,7 +18,7 @@ if (!g.__cails) {
       const el = e.target.closest("[data-cails-drag]") ?? e.target;
       const cssDrag = typeof getComputedStyle === "function" && getComputedStyle(el).getPropertyValue("--cails-draggable").trim() === "drag";
       if (el.hasAttribute("data-cails-drag") || cssDrag) {
-        void client.call("__cails.window", "StartDrag", []);
+        void client.unaryRaw("/__cails.window/StartDrag");
       }
     });
   }

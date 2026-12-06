@@ -102,11 +102,13 @@ public sealed class GeneratorSnapshotTests
 
         return Verifier.Verify(new
         {
-            JsonContext = runResult.GeneratedTrees.Single(t => t.FilePath.EndsWith("CailsGeneratedJsonContext.g.cs", StringComparison.Ordinal)).GetText().ToString(),
+            ProtoCodecs = runResult.GeneratedTrees.Single(t => t.FilePath.EndsWith("CailsGeneratedProtoCodecs.g.cs", StringComparison.Ordinal)).GetText().ToString(),
             Registry = runResult.GeneratedTrees.Single(t => t.FilePath.EndsWith("CailsGeneratedRegistry.g.cs", StringComparison.Ordinal)).GetText().ToString(),
             Extensions = runResult.GeneratedTrees.Single(t => t.FilePath.EndsWith("CailsGeneratedServiceExtensions.g.cs", StringComparison.Ordinal)).GetText().ToString(),
             ModelsTs = tsFiles["models.ts"],
+            CodecsTs = tsFiles["codecs.ts"],
             ServiceTs = tsFiles["CatalogService.ts"],
+            SchemaProto = tsFiles["schema.proto"],
         }).UseDirectory("Verified");
     }
 }

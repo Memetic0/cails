@@ -1,28 +1,29 @@
-using System.Text.Json;
-
 namespace Cails.Core.Bridge.Invocation;
 
 /// <summary>
-/// AOT-safe contract representing a single compiled or registered service method invoker.
+/// AOT-safe contract representing a single compiled or registered binary Protobuf gRPC method invoker.
 /// </summary>
 public interface IServiceMethodInvoker
 {
-    /// <summary>Gets the exposed service name.</summary>
+    /// <summary>Gets the exposed gRPC service name.</summary>
     string ServiceName { get; }
 
-    /// <summary>Gets the exposed method name.</summary>
+    /// <summary>Gets the exposed gRPC method name.</summary>
     string MethodName { get; }
 
-    /// <summary>Gets a value indicating whether this method produces an <see cref="IAsyncEnumerable{T}"/> stream.</summary>
+    /// <summary>Gets the canonical gRPC path (<c>/Service/Method</c>).</summary>
+    string GrpcPath { get; }
+
+    /// <summary>Gets a value indicating whether this method produces a server-streaming <see cref="IAsyncEnumerable{T}"/>.</summary>
     bool IsStreaming { get; }
 
-    /// <summary>Invokes a unary RPC method and returns its JSON-serialized result.</summary>
-    /// <param name="args">JSON array of positional arguments.</param>
+    /// <summary>Invokes a unary gRPC method and returns its binary Protobuf response payload.</summary>
+    /// <param name="requestProto">Raw Protobuf-encoded request bytes.</param>
     /// <param name="context">Per-call execution context.</param>
-    ValueTask<JsonElement> InvokeAsync(JsonElement args, CallContext context);
+    ValueTask<ReadOnlyMemory<byte>> InvokeAsync(ReadOnlyMemory<byte> requestProto, CallContext context);
 
-    /// <summary>Invokes a streaming RPC method yielding JSON-serialized sequence items.</summary>
-    /// <param name="args">JSON array of positional arguments.</param>
+    /// <summary>Invokes a server-streaming gRPC method yielding binary Protobuf item payloads.</summary>
+    /// <param name="requestProto">Raw Protobuf-encoded request bytes.</param>
     /// <param name="context">Per-call execution context.</param>
-    IAsyncEnumerable<JsonElement> InvokeStreamAsync(JsonElement args, CallContext context);
+    IAsyncEnumerable<ReadOnlyMemory<byte>> InvokeStreamAsync(ReadOnlyMemory<byte> requestProto, CallContext context);
 }

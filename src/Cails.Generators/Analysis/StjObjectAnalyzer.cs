@@ -102,11 +102,19 @@ internal static class StjObjectAnalyzer
         }
 
         var objProps = new List<StjObjectPropModel>(rawProps.Count);
+        var nextTag = 1;
         foreach (var rp in rawProps)
         {
             var matched = matchedPropNames.Contains(rp.Symbol.Name);
             var settable = !matched && rp.Symbol.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false };
-            objProps.Add(new StjObjectPropModel(rp.Symbol.Name, rp.JsonName, rp.CSharpType, rp.TypePropName, settable, matched, collector.IsPolymorphicProp(rp.TypePropName)));
+            var explicitTag = MediatorHandlerScanner.TryGetExplicitFieldTag(rp.Symbol);
+            var fieldTag = explicitTag ?? nextTag;
+            nextTag = Math.Max(nextTag + 1, fieldTag + 1);
+            var int64Str = rp.Symbol.GetAttributes().Any(a =>
+                string.Equals(a.AttributeClass?.ToDisplayString(), WellKnownMetadataNames.CailsInt64AsStringAttribute, StringComparison.Ordinal));
+            objProps.Add(new StjObjectPropModel(
+                rp.Symbol.Name, rp.JsonName, rp.CSharpType, rp.TypePropName,
+                settable, matched, collector.IsPolymorphicProp(rp.TypePropName), fieldTag, int64Str));
         }
 
         return new StjTypeDescriptorModel(

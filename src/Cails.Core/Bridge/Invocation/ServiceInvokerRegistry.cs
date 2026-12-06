@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace Cails.Core.Bridge.Invocation;
 
 /// <summary>
-/// Default thread-safe <see cref="IServiceInvokerRegistry"/> implementation.
+/// Default thread-safe <see cref="IServiceInvokerRegistry"/> indexed by canonical gRPC path (<c>/Service/Method</c>).
 /// </summary>
 public sealed class ServiceInvokerRegistry : IServiceInvokerRegistry
 {
@@ -12,14 +12,9 @@ public sealed class ServiceInvokerRegistry : IServiceInvokerRegistry
     /// <summary>
     /// Initializes a new instance of the <see cref="ServiceInvokerRegistry"/> class and applies any DI-supplied registrars.
     /// </summary>
-    /// <param name="registrars">Optional collection of generated or custom service registrars.</param>
     public ServiceInvokerRegistry(IEnumerable<IServiceInvokerRegistrar>? registrars = null)
     {
-        if (registrars is null)
-        {
-            return;
-        }
-
+        if (registrars is null) { return; }
         foreach (var registrar in registrars)
         {
             registrar.Register(this);
@@ -30,17 +25,26 @@ public sealed class ServiceInvokerRegistry : IServiceInvokerRegistry
     public void Register(IServiceMethodInvoker invoker)
     {
         ArgumentNullException.ThrowIfNull(invoker);
-        var key = BuildKey(invoker.ServiceName, invoker.MethodName);
-        if (!_invokers.TryAdd(key, invoker))
+        if (!_invokers.TryAdd(invoker.GrpcPath, invoker))
         {
-            throw new InvalidOperationException(
-                $"Service method '{invoker.ServiceName}.{invoker.MethodName}' is already registered.");
+            throw new InvalidOperationException($"gRPC method '{invoker.GrpcPath}' is already registered.");
         }
     }
 
     /// <inheritdoc />
     public bool TryGet(string serviceName, string methodName, out IServiceMethodInvoker? invoker)
-        => _invokers.TryGetValue(BuildKey(serviceName, methodName), out invoker);
+        => _invokers.TryGetValue($"/{serviceName}/{methodName}", out invoker);
 
-    private static string BuildKey(string serviceName, string methodName) => $"{serviceName}.{methodName}";
+    /// <inheritdoc />
+    public bool TryGetByPath(string grpcPath, out IServiceMethodInvoker? invoker)
+    {
+        if (string.IsNullOrWhiteSpace(grpcPath))
+        {
+            invoker = null;
+            return false;
+        }
+
+        var normalized = grpcPath.StartsWith('/') ? grpcPath : "/" + grpcPath;
+        return _invokers.TryGetValue(normalized, out invoker);
+    }
 }

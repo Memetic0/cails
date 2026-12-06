@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Threading.Channels;
 using Cails.Core.Bridge.Errors;
 using Cails.Core.Bridge.Invocation;
@@ -10,17 +9,14 @@ namespace Cails.Core.Bridge.Streaming;
 
 /// <summary>
 /// Bounded-channel <see cref="IStreamDispatcher"/> converting C# <see cref="IAsyncEnumerable{T}"/> streams
-/// into ordered <c>stream_chunk</c> frames and terminal <c>stream_end</c>.
+/// into ordered 5-byte length-prefixed gRPC <see cref="GrpcWireKind.StreamData"/> frames and terminal <see cref="GrpcWireKind.Trailers"/>.
 /// </summary>
 public sealed class StreamDispatcher : IStreamDispatcher
 {
     private const int BoundedCapacity = 64;
     private readonly IBridgeExceptionMapper _exceptionMapper;
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="StreamDispatcher"/> class.
-    /// </summary>
-    /// <param name="exceptionMapper">Exception-to-wire-error mapper.</param>
+    /// <summary>Initializes a new instance of the <see cref="StreamDispatcher"/> class.</summary>
     public StreamDispatcher(IBridgeExceptionMapper exceptionMapper)
     {
         _exceptionMapper = exceptionMapper ?? throw new ArgumentNullException(nameof(exceptionMapper));
@@ -29,11 +25,11 @@ public sealed class StreamDispatcher : IStreamDispatcher
     /// <inheritdoc />
     public async Task DispatchAsync(
         IServiceMethodInvoker invoker,
-        JsonElement args,
+        ReadOnlyMemory<byte> requestProto,
         CallContext context,
         IWebViewHandle webView)
     {
-        var channel = Channel.CreateBounded<JsonElement>(new BoundedChannelOptions(BoundedCapacity)
+        var channel = Channel.CreateBounded<ReadOnlyMemory<byte>>(new BoundedChannelOptions(BoundedCapacity)
         {
             SingleWriter = true,
             SingleReader = true,
@@ -41,16 +37,16 @@ public sealed class StreamDispatcher : IStreamDispatcher
         });
 
         var ct = context.CancellationToken;
-        var producer = ProduceAsync(invoker, args, context, channel.Writer, ct);
+        var producer = ProduceAsync(invoker, requestProto, context, channel.Writer, ct);
 
-        long seq = 0;
-        WireErrorPayload? terminalError = null;
+        var seq = 0;
+        GrpcErrorPayload? terminalError = null;
         try
         {
-            await foreach (var item in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            await foreach (var itemProto in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
-                var frame = WireFramePayload.CreateStreamChunk(context.CallId, seq++, item);
-                await webView.PostMessageJsonAsync(WireFrameCodec.Serialize(frame), ct).ConfigureAwait(false);
+                var frame = GrpcEnvelopePayload.CreateStreamData(context.CallId, seq++, itemProto.Span);
+                await webView.PostMessageJsonAsync(GrpcEnvelopeCodec.Serialize(frame), ct).ConfigureAwait(false);
             }
 
             await producer.ConfigureAwait(false);
@@ -62,10 +58,10 @@ public sealed class StreamDispatcher : IStreamDispatcher
             catch (Exception) { }
         }
 
-        var endFrame = WireFramePayload.CreateStreamEnd(context.CallId, terminalError);
+        var trailers = GrpcEnvelopePayload.CreateTrailers(context.CallId, terminalError);
         try
         {
-            await webView.PostMessageJsonAsync(WireFrameCodec.Serialize(endFrame), CancellationToken.None).ConfigureAwait(false);
+            await webView.PostMessageJsonAsync(GrpcEnvelopeCodec.Serialize(trailers), CancellationToken.None).ConfigureAwait(false);
         }
         catch (ObjectDisposedException)
         {
@@ -75,14 +71,14 @@ public sealed class StreamDispatcher : IStreamDispatcher
 
     private static async Task ProduceAsync(
         IServiceMethodInvoker invoker,
-        JsonElement args,
+        ReadOnlyMemory<byte> requestProto,
         CallContext context,
-        ChannelWriter<JsonElement> writer,
+        ChannelWriter<ReadOnlyMemory<byte>> writer,
         CancellationToken ct)
     {
         try
         {
-            await foreach (var item in invoker.InvokeStreamAsync(args, context).WithCancellation(ct).ConfigureAwait(false))
+            await foreach (var item in invoker.InvokeStreamAsync(requestProto, context).WithCancellation(ct).ConfigureAwait(false))
             {
                 await writer.WriteAsync(item, ct).ConfigureAwait(false);
             }

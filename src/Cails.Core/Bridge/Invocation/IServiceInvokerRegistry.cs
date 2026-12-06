@@ -1,7 +1,7 @@
 namespace Cails.Core.Bridge.Invocation;
 
 /// <summary>
-/// Thread-safe registry mapping <c>(service, method)</c> pairs to AOT-safe <see cref="IServiceMethodInvoker"/> entries.
+/// Thread-safe registry mapping canonical gRPC paths (<c>/Service/Method</c>) to AOT-safe <see cref="IServiceMethodInvoker"/> entries.
 /// </summary>
 public interface IServiceInvokerRegistry
 {
@@ -10,8 +10,8 @@ public interface IServiceInvokerRegistry
     void Register(IServiceMethodInvoker invoker);
 
     /// <summary>Looks up a registered invoker by service and method name.</summary>
-    /// <param name="serviceName">Target service name.</param>
-    /// <param name="methodName">Target method name.</param>
-    /// <param name="invoker">Resolved invoker if registered.</param>
     bool TryGet(string serviceName, string methodName, out IServiceMethodInvoker? invoker);
+
+    /// <summary>Looks up a registered invoker by canonical gRPC path (<c>/Service/Method</c>).</summary>
+    bool TryGetByPath(string grpcPath, out IServiceMethodInvoker? invoker);
 }

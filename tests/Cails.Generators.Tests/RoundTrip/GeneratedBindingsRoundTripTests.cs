@@ -4,6 +4,8 @@ using Cails.Assets.Providers.Types;
 using Cails.Core.Bridge.Hosting;
 using Cails.Core.DependencyInjection;
 using Cails.Core.Hosting;
+using Cails.Core.Mediator;
+using Cails.Generators.Tests.Fixtures;
 using Cails.Generators.Tests.Helpers;
 using Cails.Platform.Abstractions.Windowing.Types;
 using Cails.Platform.Mock.Hosting;
@@ -36,7 +38,7 @@ public sealed class GeneratedBindingsRoundTripTests(ITestOutputHelper output)
 
             File.WriteAllText(Path.Combine(tempDir, "runner.ts"), $$"""
                 import { CailsRuntimeClient, CailsError } from "{{runtimeEntry}}";
-                import { RoundTripService, isKnownCailsError, TaskPriority, LifecycleTag } from "./bindings";
+                import { RoundTripService, isKnownCailsError, emitCailsEvent, TaskPriority, LifecycleTag } from "./bindings";
 
                 const listeners = new Set<(json: string) => void>();
                 const transport = {
@@ -191,6 +193,10 @@ public sealed class GeneratedBindingsRoundTripTests(ITestOutputHelper output)
                   }
                   assertEq(streamCaught, true, "stream error thrown");
 
+                  // 28. Binary Protobuf Mediator notification JS -> C# INotificationHandler<TaskProgressEvent>
+                  emitCailsEvent("task:progress", { jobId: "bun-job-7", percent: 95 });
+                  await new Promise((r) => setTimeout(r, 40));
+
                   process.stdout.write("DONE:OK\n");
                   process.exit(0);
                 }
@@ -202,12 +208,19 @@ public sealed class GeneratedBindingsRoundTripTests(ITestOutputHelper output)
                 """);
 
             // Boot real CailsApp with MockPlatformHost + builder.AddGeneratedServices() (ZERO manual delegate registration!)
+            var progressTracker = new TaskProgressTracker();
             var builder = CailsApp.CreateBuilder();
             builder.UsePlatform(new MockPlatformHost());
+            builder.Services.AddSingleton(progressTracker);
             builder.Services.AddCailsBridge(new InMemoryAssetProvider(Array.Empty<KeyValuePair<string, AssetEntry>>()));
             builder.AddGeneratedServices();
             await using var app = builder.Build();
             _ = app.Services.GetRequiredService<IBridgeHost>();
+
+            // Verify Roslyn-generated Mediator request handler works with zero reflection!
+            var mediator = app.Services.GetRequiredService<IMediator>();
+            var checksum = await mediator.SendAsync(new ComputeChecksumQuery("abc"));
+            Assert.Equal('a' + 'b' + 'c', checksum);
 
             var win = (MockWindowHandle)await app.Windows.CreateMainAsync(new WindowOptions("RoundTrip"), "main");
 
@@ -274,6 +287,7 @@ public sealed class GeneratedBindingsRoundTripTests(ITestOutputHelper output)
 
             Assert.Equal(0, proc.ExitCode);
             Assert.True(doneOk, "Generated TypeScript round-trip runner did not complete cleanly.");
+            Assert.Contains(progressTracker.Received, e => e.JobId == "bun-job-7" && e.Percent == 95);
         }
         finally
         {

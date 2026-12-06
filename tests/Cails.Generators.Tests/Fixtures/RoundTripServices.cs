@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 using Cails.Core.Attributes;
 using Cails.Core.Bridge.Invocation;
 using Cails.Core.Exceptions;
+using Cails.Core.Mediator;
+using Cails.Core.Mediator.Types;
 
 namespace Cails.Generators.Tests.Fixtures;
 
@@ -51,7 +53,30 @@ public sealed class StreamBoomException : CailsException
 
 /// <summary>Emitted during background job progress.</summary>
 [CailsEvent("task:progress")]
-public sealed record TaskProgressEvent(string JobId, int Percent);
+public sealed record TaskProgressEvent(string JobId, int Percent) : INotification;
+
+/// <summary>Sample Mediator query auto-wired by Roslyn without reflection.</summary>
+public sealed record ComputeChecksumQuery(string Input) : IRequest<int>;
+
+public sealed class ComputeChecksumHandler : IRequestHandler<ComputeChecksumQuery, int>
+{
+    public ValueTask<int> HandleAsync(ComputeChecksumQuery request, CancellationToken ct = default)
+        => ValueTask.FromResult(request.Input.Sum(static ch => (int)ch));
+}
+
+public sealed class TaskProgressTracker
+{
+    public List<TaskProgressEvent> Received { get; } = [];
+}
+
+public sealed class TaskProgressNotificationHandler(TaskProgressTracker tracker) : INotificationHandler<TaskProgressEvent>
+{
+    public ValueTask HandleAsync(TaskProgressEvent notification, CancellationToken ct = default)
+    {
+        lock (tracker.Received) { tracker.Received.Add(notification); }
+        return ValueTask.CompletedTask;
+    }
+}
 
 public sealed record ItemDto(string Id, string Label, TaskPriority Priority, LifecycleTag Tag);
 

@@ -1,10 +1,8 @@
-using System.Text.Json.Serialization;
+using Cails.Core.Mediator.Types;
 
 namespace Cails.Core.Desktop.Types;
 
 /// <summary>
-/// Wire payload emitted on the <c>cails:theme-changed</c> event channel when the OS dark/light theme changes.
+/// Mediator notification payload broadcast over the bridge when the OS light/dark theme changes (<c>cails:theme-changed</c>).
 /// </summary>
-/// <param name="Theme">Lowercase theme name (<c>"dark"</c> or <c>"light"</c>).</param>
-public sealed record ThemeWirePayload(
-    [property: JsonPropertyName("theme")] string Theme);
+public sealed record ThemeWirePayload(string Theme) : INotification;

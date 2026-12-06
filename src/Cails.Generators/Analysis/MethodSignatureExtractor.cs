@@ -42,6 +42,7 @@ internal static class MethodSignatureExtractor
         var paramModels = new List<ParameterModel>(method.Parameters.Length);
         var hasCancellationToken = false;
         IParameterSymbol? ctParamSeen = null;
+        var nextFieldTag = 1;
 
         foreach (var p in method.Parameters)
         {
@@ -77,9 +78,12 @@ internal static class MethodSignatureExtractor
 
             stjCollector.Collect(p.Type);
             paramDocs.TryGetValue(p.Name, out var pDoc);
+            var explicitTag = MediatorHandlerScanner.TryGetExplicitFieldTag(p);
+            var fieldTag = explicitTag ?? nextFieldTag;
+            nextFieldTag = Math.Max(nextFieldTag + 1, fieldTag + 1);
             paramModels.Add(new ParameterModel(
                 p.Name, NamingConventions.ToCamelCase(p.Name), mappedParam, SpecialParamKind.None,
-                p.HasExplicitDefaultValue, p.HasExplicitDefaultValue ? NamingConventions.FormatCSharpDefaultLiteral(p) : null, pDoc));
+                p.HasExplicitDefaultValue, p.HasExplicitDefaultValue ? NamingConventions.FormatCSharpDefaultLiteral(p) : null, pDoc, fieldTag));
         }
 
         if (returnKind == MethodReturnKind.AsyncStream && !hasCancellationToken)

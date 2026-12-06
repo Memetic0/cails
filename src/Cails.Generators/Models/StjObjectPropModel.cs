@@ -9,7 +9,9 @@ internal sealed class StjObjectPropModel : IEquatable<StjObjectPropModel>
         string typePropName,
         bool isSettable,
         bool matchedByCtor,
-        bool isPolymorphic = false)
+        bool isPolymorphic = false,
+        int fieldTag = 0,
+        bool isInt64AsString = false)
     {
         CSharpName = cSharpName;
         JsonName = jsonName;
@@ -18,6 +20,8 @@ internal sealed class StjObjectPropModel : IEquatable<StjObjectPropModel>
         IsSettable = isSettable;
         MatchedByCtor = matchedByCtor;
         IsPolymorphic = isPolymorphic;
+        FieldTag = fieldTag;
+        IsInt64AsString = isInt64AsString;
     }
 
     public string CSharpName { get; }
@@ -27,6 +31,8 @@ internal sealed class StjObjectPropModel : IEquatable<StjObjectPropModel>
     public bool IsSettable { get; }
     public bool MatchedByCtor { get; }
     public bool IsPolymorphic { get; }
+    public int FieldTag { get; }
+    public bool IsInt64AsString { get; }
 
     public bool Equals(StjObjectPropModel? other)
         => other is not null
@@ -36,10 +42,14 @@ internal sealed class StjObjectPropModel : IEquatable<StjObjectPropModel>
             && string.Equals(TypePropName, other.TypePropName, StringComparison.Ordinal)
             && IsSettable == other.IsSettable
             && MatchedByCtor == other.MatchedByCtor
-            && IsPolymorphic == other.IsPolymorphic;
+            && IsPolymorphic == other.IsPolymorphic
+            && FieldTag == other.FieldTag
+            && IsInt64AsString == other.IsInt64AsString;
 
     public override bool Equals(object? obj) => obj is StjObjectPropModel other && Equals(other);
 
     public override int GetHashCode()
-        => HashCombiner.Combine(CSharpName, JsonName, CSharpType, TypePropName, IsSettable, MatchedByCtor, IsPolymorphic);
+        => HashCombiner.Combine(
+            HashCombiner.Combine(CSharpName, JsonName, CSharpType, TypePropName, IsSettable),
+            HashCombiner.Combine(MatchedByCtor, IsPolymorphic, FieldTag, IsInt64AsString));
 }

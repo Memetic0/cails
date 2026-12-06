@@ -6,8 +6,8 @@ using Cails.Assets.Providers.Types;
 using Cails.Conformance.Tests.Harness;
 using Cails.Core.Bridge.Hosting;
 using Cails.Core.Bridge.Invocation;
-using Cails.Core.Bridge.Protocol.Serialization;
 using Cails.Core.DependencyInjection;
+using Cails.Core.Desktop;
 using Cails.Core.Hosting;
 using Cails.Platform.Abstractions.Dialogs.Types;
 using Cails.Platform.Abstractions.Hosting.Types;
@@ -129,13 +129,13 @@ loop.run()
             registry.Register(DelegateServiceMethodInvoker.CreateUnary("DesktopTest", "JsReady", (_, _) =>
             {
                 jsReadyTcs.TrySetResult();
-                return ValueTask.FromResult(JsonSerializer.SerializeToElement(true, CailsProtocolJsonContext.Default.Boolean));
+                return ValueTask.FromResult<ReadOnlyMemory<byte>>(DesktopProtoCodecs.EncodeBool(true));
             }));
 
-            registry.Register(DelegateServiceMethodInvoker.CreateUnary("DesktopTest", "Report", (args, _) =>
+            registry.Register(DelegateServiceMethodInvoker.CreateUnary("DesktopTest", "Report", (req, _) =>
             {
-                reportTcs.TrySetResult(args[0].GetString() ?? "{}");
-                return ValueTask.FromResult(JsonSerializer.SerializeToElement(true, CailsProtocolJsonContext.Default.Boolean));
+                reportTcs.TrySetResult(DesktopProtoCodecs.DecodeString(req.Span));
+                return ValueTask.FromResult<ReadOnlyMemory<byte>>(DesktopProtoCodecs.EncodeBool(true));
             }));
 
             var menuClicks = 0;
@@ -325,7 +325,36 @@ loop.run()
             """), "text/html; charset=utf-8"),
 
         ["/desktop.mjs"] = new(Encoding.UTF8.GetBytes("""
+            function readStr(r) {
+              let v = ""; let t = r.nextTag();
+              while (t) { if (t[0] === 1) v = r.readString(); else r.skipField(t[1]); t = r.nextTag(); }
+              return v;
+            }
+            function readPrimaryWidth(r) {
+              let width = 0; let t = r.nextTag();
+              while (t) {
+                if (t[0] === 2) {
+                  const sub = r.readSubReader(); let st = sub.nextTag();
+                  while (st) { if (st[0] === 3) width = sub.readInt32(); else sub.skipField(st[1]); st = sub.nextTag(); }
+                } else r.skipField(t[1]);
+                t = r.nextTag();
+              }
+              return width;
+            }
+            function readDrop(r) {
+              const paths = []; let x = 0; let y = 0; let t = r.nextTag();
+              while (t) {
+                if (t[0] === 1) paths.push(r.readString());
+                else if (t[0] === 2) x = r.readDouble();
+                else if (t[0] === 3) y = r.readDouble();
+                else r.skipField(t[1]);
+                t = r.nextTag();
+              }
+              return { paths, x, y };
+            }
+
             async function run() {
+              const { ProtoWriter } = window.__cails;
               const report = {
                 jsClipboard: "",
                 jsPrimaryWidth: 0,
@@ -346,32 +375,31 @@ loop.run()
                       resolve();
                     }
                   };
-                  window.__cails.events.on("cails:theme-changed", (p) => {
-                    report.jsTheme = String(p && p.theme ? p.theme : "");
+                  window.__cails.mediator.subscribe("cails:theme-changed", readStr, (theme) => {
+                    report.jsTheme = theme;
                     gotTheme = true;
                     maybeFinish();
                   });
-                  window.__cails.events.on("cails:file-drop", (p) => {
-                    report.jsDroppedPaths = Array.isArray(p && p.paths) ? p.paths : [];
-                    report.jsDropX = Number(p && p.x ? p.x : 0);
-                    report.jsDropY = Number(p && p.y ? p.y : 0);
+                  window.__cails.mediator.subscribe("cails:file-drop", readDrop, (p) => {
+                    report.jsDroppedPaths = p.paths;
+                    report.jsDropX = p.x;
+                    report.jsDropY = p.y;
                     gotDrop = true;
                     maybeFinish();
                   });
                 });
 
-                await window.__cails.call("__cails.window", "SetTitle", ["JS Updated Title"]);
-                await window.__cails.call("__cails.clipboard", "SetText", ["Hello 🌍 こんにちは 🚀"]);
-                report.jsClipboard = String(await window.__cails.call("__cails.clipboard", "GetText", []));
-                const primary = await window.__cails.call("__cails.screen", "GetPrimary", []);
-                report.jsPrimaryWidth = Number(primary && primary.bounds ? primary.bounds.width : 0);
+                await window.__cails.unary("/__cails.window/SetTitle", new ProtoWriter().writeStringField(1, "JS Updated Title").finish(), () => undefined);
+                await window.__cails.unary("/__cails.clipboard/SetText", new ProtoWriter().writeStringField(1, "Hello 🌍 こんにちは 🚀").finish(), () => undefined);
+                report.jsClipboard = await window.__cails.unary("/__cails.clipboard/GetText", new Uint8Array(), readStr);
+                report.jsPrimaryWidth = await window.__cails.unary("/__cails.screen/GetPrimary", new Uint8Array(), readPrimaryWidth);
 
-                await window.__cails.call("DesktopTest", "JsReady", []);
+                await window.__cails.unary("/DesktopTest/JsReady", new Uint8Array(), () => true);
                 await done;
               } catch (err) {
                 report.failure = String(err && err.stack ? err.stack : err);
               }
-              await window.__cails.call("DesktopTest", "Report", [JSON.stringify(report)]);
+              await window.__cails.unary("/DesktopTest/Report", new ProtoWriter().writeStringField(1, JSON.stringify(report)).finish(), () => true);
             }
             run();
             """), "text/javascript; charset=utf-8"),

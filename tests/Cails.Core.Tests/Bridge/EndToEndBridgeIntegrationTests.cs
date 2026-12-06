@@ -1,15 +1,14 @@
 using System.IO.Compression;
 using System.Text;
-using System.Text.Json;
 using Cails.Assets.Providers;
 using Cails.Assets.Providers.Types;
 using Cails.Core.Bridge.Bootstrap;
 using Cails.Core.Bridge.Hosting;
 using Cails.Core.Bridge.Invocation;
 using Cails.Core.Bridge.Protocol;
-using Cails.Core.Bridge.Protocol.Serialization;
 using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.DependencyInjection;
+using Cails.Core.Desktop;
 using Cails.Core.Hosting;
 using Cails.Platform.Abstractions.WebView.Types;
 using Cails.Platform.Abstractions.Windowing.Types;
@@ -38,7 +37,7 @@ public sealed class EndToEndBridgeIntegrationTests
     }
 
     [Fact]
-    public async Task FullInMemoryBridgeServesAssetsInjectsBootstrapAndExecutesRpcOverMockWebView()
+    public async Task FullInMemoryBridgeServesAssetsInjectsBootstrapAndExecutesBinaryGrpcOverMockWebView()
     {
         var assets = new InMemoryAssetProvider(new Dictionary<string, AssetEntry>
         {
@@ -52,33 +51,31 @@ public sealed class EndToEndBridgeIntegrationTests
 
         _ = app.Services.GetRequiredService<IBridgeHost>();
         var registry = app.Services.GetRequiredService<IServiceInvokerRegistry>();
-        registry.Register(DelegateServiceMethodInvoker.CreateUnary("GreetService", "Greet", (args, _) =>
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("GreetService", "Greet", (req, _) =>
         {
-            var name = args[0].GetString()!;
-            return ValueTask.FromResult(JsonSerializer.SerializeToElement($"Hello, {name}!", CailsProtocolJsonContext.Default.String));
+            var name = DesktopProtoCodecs.DecodeString(req.Span);
+            return ValueTask.FromResult<ReadOnlyMemory<byte>>(DesktopProtoCodecs.EncodeString($"Hello, {name}!"));
         }));
 
         var win = (MockWindowHandle)await app.Windows.CreateMainAsync(new WindowOptions("E2E"));
 
-        // Verify DocumentStart bootstrap script was automatically injected.
         await app.Dispatcher.InvokeAsync(() => { });
         Assert.Single(win.MockWebView.DocumentStartScripts);
         Assert.Equal(RuntimeBootstrapScript.GetSource(), win.MockWebView.DocumentStartScripts[0]);
 
-        // Verify in-memory custom scheme asset fetch.
         var assetResponse = await win.MockWebView.SimulateAssetFetchAsync(
             new WebViewAssetRequest("GET", new Uri("cails://app/"), new Dictionary<string, string>()));
         Assert.Equal(200, assetResponse.StatusCode);
         Assert.Contains("Cails Ready", Encoding.UTF8.GetString(assetResponse.Body.Span), StringComparison.Ordinal);
 
-        // Verify untrusted origin message is dropped before RPC dispatch.
-        var badCall = WireFrameCodec.Serialize(WireFramePayload.CreateCall("bad", "GreetService", "Greet", JsonDocument.Parse("""["Evil"]""").RootElement));
+        // Untrusted origin message is dropped before gRPC dispatch.
+        var badCall = GrpcEnvelopeCodec.Serialize(GrpcEnvelopePayload.CreateUnaryCall("bad", "/GreetService/Greet", DesktopProtoCodecs.EncodeString("Evil")));
         await win.MockWebView.SimulateJsMessageAsync(badCall, new Uri("https://evil.example/"));
         await Task.Delay(30);
         Assert.Empty(win.MockWebView.SentMessagesToJs);
 
-        // Verify trusted origin RPC succeeds over in-memory bridge.
-        var goodCall = WireFrameCodec.Serialize(WireFramePayload.CreateCall("good", "GreetService", "Greet", JsonDocument.Parse("""["Ada"]""").RootElement));
+        // Trusted origin binary gRPC call succeeds over in-memory bridge.
+        var goodCall = GrpcEnvelopeCodec.Serialize(GrpcEnvelopePayload.CreateUnaryCall("good", "/GreetService/Greet", DesktopProtoCodecs.EncodeString("Ada")));
         await win.MockWebView.SimulateJsMessageAsync(goodCall, new Uri("cails://app/"));
 
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3);
@@ -87,9 +84,9 @@ public sealed class EndToEndBridgeIntegrationTests
             await Task.Delay(10);
         }
 
-        var reply = WireFrameCodec.Deserialize(win.MockWebView.SentMessagesToJs.Single());
-        Assert.Equal(WireFrameKind.Reply, reply.Kind);
+        var reply = GrpcEnvelopeCodec.Deserialize(win.MockWebView.SentMessagesToJs.Single());
+        Assert.Equal(GrpcWireKind.UnaryReply, reply.Kind);
         Assert.Equal("good", reply.Id);
-        Assert.Equal("Hello, Ada!", reply.Data!.Value.GetString());
+        Assert.Equal("Hello, Ada!", DesktopProtoCodecs.DecodeString(reply.UnpackMessageBytes().Span));
     }
 }

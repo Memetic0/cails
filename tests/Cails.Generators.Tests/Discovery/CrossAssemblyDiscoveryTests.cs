@@ -62,10 +62,10 @@ public sealed class CrossAssemblyDiscoveryTests
         var result = RoslynTestHost.RunGenerator(appCompilation);
         Assert.Empty(result.Diagnostics);
 
-        var jsonCtx = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("CailsGeneratedJsonContext.g.cs", StringComparison.Ordinal)).GetText().ToString();
-        Assert.Contains("typeof(global::SharedContracts.SharedReport)", jsonCtx, StringComparison.Ordinal);
-        Assert.Contains("typeof(global::SharedContracts.QuotaDetails)", jsonCtx, StringComparison.Ordinal);
-        Assert.Contains("typeof(global::SharedContracts.QuotaWarningEvent)", jsonCtx, StringComparison.Ordinal);
+        var protoCodecs = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("CailsGeneratedProtoCodecs.g.cs", StringComparison.Ordinal)).GetText().ToString();
+        Assert.Contains("global::SharedContracts.SharedReport", protoCodecs, StringComparison.Ordinal);
+        Assert.Contains("global::SharedContracts.QuotaDetails", protoCodecs, StringComparison.Ordinal);
+        Assert.Contains("global::SharedContracts.QuotaWarningEvent", protoCodecs, StringComparison.Ordinal);
 
         var tsFiles = TypeScriptBundleBuilder.GenerateFromCompilation(appCompilation).ToDictionary(f => f.RelativePath, f => f.Content);
         Assert.Contains("export interface SharedReport", tsFiles["models.ts"], StringComparison.Ordinal);
@@ -73,5 +73,7 @@ public sealed class CrossAssemblyDiscoveryTests
         Assert.Contains("export interface QuotaWarningEvent", tsFiles["models.ts"], StringComparison.Ordinal);
         Assert.Contains("readonly \"QUOTA_EXCEEDED\": QuotaDetails;", tsFiles["errors.ts"], StringComparison.Ordinal);
         Assert.Contains("readonly \"quota:warning\": QuotaWarningEvent;", tsFiles["events.ts"], StringComparison.Ordinal);
+        Assert.Contains("syntax = \"proto3\";", tsFiles["schema.proto"], StringComparison.Ordinal);
+        Assert.Contains("service BillingService", tsFiles["schema.proto"], StringComparison.Ordinal);
     }
 }
