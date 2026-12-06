@@ -1,0 +1,8 @@
+{
+  "name": "cails-workspace",
+  "private": true,
+  "scripts": {
+    "typecheck": "pnpm --filter @cails/runtime typecheck",
+    "test": "pnpm --filter @cails/runtime test"
+  }
+}

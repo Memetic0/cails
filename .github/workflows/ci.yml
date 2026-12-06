@@ -1,0 +1,78 @@
+name: Cails CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+            run_aot_smoke: true
+          - os: macos-14
+            rid: osx-arm64
+            run_aot_smoke: true
+          - os: windows-latest
+            rid: win-x64
+            run_aot_smoke: false
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux WebKit2GTK & Native Toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb clang cmake binutils zlib1g-dev
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Setup pnpm & Bun
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Restore .NET Solution (Locked Mode)
+        run: dotnet restore Cails.sln --locked-mode
+
+      - name: Build Solution (Release)
+        run: dotnet build Cails.sln -c Release --no-restore
+
+      - name: Test Solution with Coverlet Code Coverage
+        run: >
+          dotnet test Cails.sln -c Release --no-build
+          --settings tests/coverlet.runsettings
+          --collect:"XPlat Code Coverage"
+          --results-directory ./TestResults
+
+      - name: NativeAOT Static Archive Link Smoke Test
+        if: matrix.run_aot_smoke
+        run: |
+          dotnet publish tests/Cails.NativeLink.Smoke/Cails.NativeLink.Smoke.csproj -c Release -r ${{ matrix.rid }} -p:NuGetLockFilePath=artifacts/obj/aot-${{ matrix.rid }}.lock.json
+          ./artifacts/publish/Cails.NativeLink.Smoke/release_${{ matrix.rid }}/Cails.NativeLink.Smoke
+
+      - name: TypeScript @cails/runtime Typecheck & Tests
+        run: |
+          pnpm --filter @cails/runtime typecheck
+          pnpm --filter @cails/runtime test
+
+      - name: Upload Coverage & Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.rid }}
+          path: TestResults/**/*

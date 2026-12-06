@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsCailsRuntimeLibrary>true</IsCailsRuntimeLibrary>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NativeMacOSSourceDir>$(MSBuildThisFileDirectory)..\..\native\macos</NativeMacOSSourceDir>
+    <NativeMacOSOutDir>$(MSBuildThisFileDirectory)..\..\artifacts\native\macos</NativeMacOSOutDir>
+    <NativeMacOSArchive>$(NativeMacOSOutDir)\libcails_macos.a</NativeMacOSArchive>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cails.Platform.Abstractions\Cails.Platform.Abstractions.csproj" />
+  </ItemGroup>
+
+  <Target Name="BuildMacOSNativeShim"
+          BeforeTargets="CoreCompile"
+          Condition="$([MSBuild]::IsOSPlatform('OSX'))"
+          Inputs="$(NativeMacOSSourceDir)/cails_macos.m;$(NativeMacOSSourceDir)/cails_macos.h"
+          Outputs="$(NativeMacOSArchive)">
+    <MakeDir Directories="$(NativeMacOSOutDir)" />
+    <Exec Command="clang -O2 -fobjc-arc -Wall -Wextra -Werror -c &quot;$(NativeMacOSSourceDir)/cails_macos.m&quot; -o &quot;$(NativeMacOSOutDir)/cails_macos.o&quot;" />
+    <Exec Command="ar rcs &quot;$(NativeMacOSArchive)&quot; &quot;$(NativeMacOSOutDir)/cails_macos.o&quot;" />
+  </Target>
+</Project>

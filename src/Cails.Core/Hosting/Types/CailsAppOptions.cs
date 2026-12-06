@@ -1,0 +1,32 @@
+namespace Cails.Core.Hosting.Types;
+
+/// <summary>
+/// Configuration options governing application identity, single-instance locking, and shutdown behavior.
+/// </summary>
+public sealed class CailsAppOptions
+{
+    /// <summary>
+    /// Gets or sets the unique reverse-DNS application identifier (used for single-instance locking).
+    /// </summary>
+    public string ApplicationId { get; set; } = "com.cails.app";
+
+    /// <summary>
+    /// Gets or sets the human-readable application name.
+    /// </summary>
+    public string ApplicationName { get; set; } = "CailsApp";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether only a single process instance is permitted per <see cref="ApplicationId"/>.
+    /// </summary>
+    public bool SingleInstance { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the application exits automatically when its last open window closes.
+    /// </summary>
+    public bool QuitOnLastWindowClosed { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets an optional directory used to store single-instance lock and Unix domain socket files.
+    /// </summary>
+    public string? SingleInstanceSocketDirectory { get; set; }
+}

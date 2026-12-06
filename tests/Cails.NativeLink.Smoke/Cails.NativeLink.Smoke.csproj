@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <DefineConstants>$(DefineConstants);CAILS_LINUX</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <DefineConstants>$(DefineConstants);CAILS_MACOS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <ProjectReference Include="..\..\src\Cails.Platform.Linux\Cails.Platform.Linux.csproj" />
+    <DirectPInvoke Include="__Internal" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)..\..\artifacts\native\linux\libcails_linux.a" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <ProjectReference Include="..\..\src\Cails.Platform.MacOS\Cails.Platform.MacOS.csproj" />
+    <DirectPInvoke Include="__Internal" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)..\..\artifacts\native\macos\libcails_macos.a" />
+  </ItemGroup>
+</Project>

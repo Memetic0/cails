@@ -1,0 +1,31 @@
+# .NET / MSBuild
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+*.cache
+*.log
+*.nupkg
+*.snupkg
+coverage.*.xml
+
+# Native build outputs
+native/**/build/
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+
+# Node / TypeScript
+node_modules/
+dist/
+.pnpm-store/
+
+# IDE / OS
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

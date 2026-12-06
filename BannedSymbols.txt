@@ -1,0 +1,3 @@
+P:System.DateTime.Now;Use TimeProvider.System.GetUtcNow() or DateTimeOffset.UtcNow for deterministic timezone-safe timestamps
+M:System.Threading.Thread.Sleep(System.Int32);Use Task.Delay or TimeProvider instead of blocking threads
+M:System.Threading.Thread.Sleep(System.TimeSpan);Use Task.Delay or TimeProvider instead of blocking threads

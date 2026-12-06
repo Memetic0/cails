@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsCailsRuntimeLibrary>true</IsCailsRuntimeLibrary>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NativeLinuxSourceDir>$(MSBuildThisFileDirectory)..\..\native\linux</NativeLinuxSourceDir>
+    <NativeLinuxOutDir>$(MSBuildThisFileDirectory)..\..\artifacts\native\linux</NativeLinuxOutDir>
+    <NativeLinuxArchive>$(NativeLinuxOutDir)\libcails_linux.a</NativeLinuxArchive>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cails.Platform.Abstractions\Cails.Platform.Abstractions.csproj" />
+  </ItemGroup>
+
+  <Target Name="BuildLinuxNativeShim"
+          BeforeTargets="CoreCompile"
+          Condition="$([MSBuild]::IsOSPlatform('Linux'))"
+          Inputs="$(NativeLinuxSourceDir)/cails_linux.c;$(NativeLinuxSourceDir)/cails_linux.h"
+          Outputs="$(NativeLinuxArchive)">
+    <MakeDir Directories="$(NativeLinuxOutDir)" />
+    <Exec Command="clang -O2 -fPIC -Wall -Wextra -Werror -c &quot;$(NativeLinuxSourceDir)/cails_linux.c&quot; -o &quot;$(NativeLinuxOutDir)/cails_linux.o&quot;" />
+    <Exec Command="ar rcs &quot;$(NativeLinuxArchive)&quot; &quot;$(NativeLinuxOutDir)/cails_linux.o&quot;" />
+  </Target>
+</Project>
