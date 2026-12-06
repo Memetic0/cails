@@ -1,0 +1,60 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Cails.Platform.Abstractions.Windowing.Types;
+
+namespace Cails.Platform.Linux.Windowing;
+
+internal static unsafe class LinuxWindowCallbacks
+{
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static void OnJsMessage(nint userData, byte* originPtr, byte* jsonPtr)
+    {
+        if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+        {
+            var originStr = Marshal.PtrToStringUTF8((nint)originPtr) ?? "cails://app/";
+            var json = Marshal.PtrToStringUTF8((nint)jsonPtr) ?? string.Empty;
+            if (Uri.TryCreate(originStr, UriKind.Absolute, out var origin))
+            {
+                win.LinuxWebView.RaiseMessageReceived(origin, json);
+            }
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static int OnNavigate(nint userData, byte* uriPtr, int isMainFrame)
+    {
+        if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+        {
+            var uriStr = Marshal.PtrToStringUTF8((nint)uriPtr);
+            if (Uri.TryCreate(uriStr, UriKind.Absolute, out var target))
+            {
+                return win.LinuxWebView.RaiseNavigationStarting(target, isMainFrame != 0) ? 1 : 0;
+            }
+        }
+
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static int OnClosing(nint userData)
+    {
+        if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+        {
+            return win.RaiseClosing() ? 1 : 0;
+        }
+
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static void OnClosed(nint userData)
+    {
+        var handle = GCHandle.FromIntPtr(userData);
+        if (handle.Target is LinuxWindowHandle win)
+        {
+            win.CompleteClosed();
+        }
+
+        handle.Free();
+    }
+}

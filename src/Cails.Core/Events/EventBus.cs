@@ -83,6 +83,17 @@ public sealed class EventBus : IEventBus
         var cloned = data.Clone();
         NotifyLocalSubscribers(new BridgeEventPayload(eventName, cloned, windowId, scope));
 
+        if (string.Equals(scope, "*", StringComparison.Ordinal))
+        {
+            var json = WireFrameCodec.Serialize(WireFramePayload.CreateEvent(eventName, cloned));
+            foreach (var window in _windowManager.All)
+            {
+                await window.WebView.PostMessageJsonAsync(json, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(scope) && !string.Equals(scope, "backend", StringComparison.OrdinalIgnoreCase))
         {
             await EmitToWindowAsync(scope, eventName, cloned, ct).ConfigureAwait(false);

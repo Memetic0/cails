@@ -6,6 +6,7 @@
     <NativeMacOSSourceDir>$(MSBuildThisFileDirectory)..\..\native\macos</NativeMacOSSourceDir>
     <NativeMacOSOutDir>$(MSBuildThisFileDirectory)..\..\artifacts\native\macos</NativeMacOSOutDir>
     <NativeMacOSArchive>$(NativeMacOSOutDir)\libcails_macos.a</NativeMacOSArchive>
+    <NativeMacOSDylib>$(NativeMacOSOutDir)\libcails_macos.dylib</NativeMacOSDylib>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,9 +17,17 @@
           BeforeTargets="CoreCompile"
           Condition="$([MSBuild]::IsOSPlatform('OSX'))"
           Inputs="$(NativeMacOSSourceDir)/cails_macos.m;$(NativeMacOSSourceDir)/cails_macos.h"
-          Outputs="$(NativeMacOSArchive)">
+          Outputs="$(NativeMacOSArchive);$(NativeMacOSDylib)">
     <MakeDir Directories="$(NativeMacOSOutDir)" />
-    <Exec Command="clang -O2 -fobjc-arc -Wall -Wextra -Werror -c &quot;$(NativeMacOSSourceDir)/cails_macos.m&quot; -o &quot;$(NativeMacOSOutDir)/cails_macos.o&quot;" />
-    <Exec Command="ar rcs &quot;$(NativeMacOSArchive)&quot; &quot;$(NativeMacOSOutDir)/cails_macos.o&quot;" />
+    <Exec Command="clang -arch arm64 -O2 -fobjc-arc -Wall -Wextra -Werror -c &quot;$(NativeMacOSSourceDir)/cails_macos.m&quot; -o &quot;$(NativeMacOSOutDir)/cails_macos_arm64.o&quot;" />
+    <Exec Command="clang -arch x86_64 -O2 -fobjc-arc -Wall -Wextra -Werror -c &quot;$(NativeMacOSSourceDir)/cails_macos.m&quot; -o &quot;$(NativeMacOSOutDir)/cails_macos_x86_64.o&quot;" />
+    <Exec Command="ar rcs &quot;$(NativeMacOSOutDir)/libcails_macos_arm64.a&quot; &quot;$(NativeMacOSOutDir)/cails_macos_arm64.o&quot;" />
+    <Exec Command="ar rcs &quot;$(NativeMacOSOutDir)/libcails_macos_x86_64.a&quot; &quot;$(NativeMacOSOutDir)/cails_macos_x86_64.o&quot;" />
+    <Exec Command="lipo -create &quot;$(NativeMacOSOutDir)/libcails_macos_arm64.a&quot; &quot;$(NativeMacOSOutDir)/libcails_macos_x86_64.a&quot; -output &quot;$(NativeMacOSArchive)&quot;" />
+    <Exec Command="clang -arch arm64 -arch x86_64 -shared -O2 -fobjc-arc -Wall -Wextra -Werror &quot;$(NativeMacOSSourceDir)/cails_macos.m&quot; -framework AppKit -framework WebKit -framework Foundation -o &quot;$(NativeMacOSDylib)&quot;" />
   </Target>
+
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) and Exists('$(NativeMacOSDylib)')">
+    <Content Include="$(NativeMacOSDylib)" CopyToOutputDirectory="PreserveNewest" Link="libcails_macos.dylib" />
+  </ItemGroup>
 </Project>

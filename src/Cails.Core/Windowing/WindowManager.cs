@@ -75,24 +75,29 @@ public sealed class WindowManager : IWindowManager
             throw new InvalidOperationException($"A window with identifier '{id}' already exists.");
         }
 
-        var handle = await _platform.Dispatcher.InvokeAsync(() => _platform.CreateWindow(id, options), ct).ConfigureAwait(false);
-        if (!_windows.TryAdd(id, handle))
+        var handle = await _platform.Dispatcher.InvokeAsync(() =>
         {
-            await _platform.Dispatcher.InvokeAsync(handle.Close, ct).ConfigureAwait(false);
-            throw new InvalidOperationException($"A window with identifier '{id}' already exists.");
-        }
+            var created = _platform.CreateWindow(id, options);
+            if (!_windows.TryAdd(id, created))
+            {
+                created.Close();
+                throw new InvalidOperationException($"A window with identifier '{id}' already exists.");
+            }
 
-        lock (_stateLock)
-        {
-            _hasEverCreatedWindow = true;
-            _main ??= handle;
-            if (handle.IsFocused) { _focused = handle; }
-        }
+            lock (_stateLock)
+            {
+                _hasEverCreatedWindow = true;
+                _main ??= created;
+                if (created.IsFocused) { _focused = created; }
+            }
 
-        handle.FocusChanged += (_, e) => OnWindowFocusChanged(handle, e.IsFocused);
-        handle.Closed += (_, _) => OnWindowClosed(handle);
+            created.FocusChanged += (_, e) => OnWindowFocusChanged(created, e.IsFocused);
+            created.Closed += (_, _) => OnWindowClosed(created);
 
-        WindowCreated?.Invoke(this, handle);
+            WindowCreated?.Invoke(this, created);
+            return created;
+        }, ct).ConfigureAwait(false);
+
         return handle;
     }
 

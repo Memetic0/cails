@@ -52,7 +52,16 @@ jobs:
       - name: Build Solution (Release)
         run: dotnet build Cails.sln -c Release --no-restore
 
-      - name: Test Solution with Coverlet Code Coverage
+      - name: Test Solution with Coverlet Code Coverage (Linux Xvfb)
+        if: runner.os == 'Linux'
+        run: >
+          xvfb-run -a dotnet test Cails.sln -c Release --no-build
+          --settings tests/coverlet.runsettings
+          --collect:"XPlat Code Coverage"
+          --results-directory ./TestResults
+
+      - name: Test Solution with Coverlet Code Coverage (macOS / Windows)
+        if: runner.os != 'Linux'
         run: >
           dotnet test Cails.sln -c Release --no-build
           --settings tests/coverlet.runsettings
