@@ -181,6 +181,12 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "cails.assets": {
+        "type": "Project",
+        "dependencies": {
+          "Cails.Platform.Abstractions": "[0.1.0, )"
+        }
+      },
       "cails.cli": {
         "type": "Project",
         "dependencies": {
@@ -190,6 +196,7 @@
       "cails.core": {
         "type": "Project",
         "dependencies": {
+          "Cails.Assets": "[0.1.0, )",
           "Cails.Platform.Abstractions": "[0.1.0, )",
           "Microsoft.Extensions.Configuration": "[10.0.15, )",
           "Microsoft.Extensions.Configuration.CommandLine": "[10.0.15, )",

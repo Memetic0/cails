@@ -119,6 +119,8 @@ public sealed class CailsAppBuilder
         }
 
         Services.AddSingleton(sp => sp.GetRequiredService<IPlatformHost>().Dispatcher);
+        Services.AddSingleton(sp => new WindowManager(sp.GetRequiredService<IPlatformHost>(), Options.QuitOnLastWindowClosed));
+        Services.AddSingleton<IWindowManager>(sp => sp.GetRequiredService<WindowManager>());
 
         var serviceProvider = Services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -128,6 +130,7 @@ public sealed class CailsAppBuilder
 
         var platform = serviceProvider.GetRequiredService<IPlatformHost>();
         var logger = serviceProvider.GetRequiredService<ILogger<CailsApp>>();
+        var windowManager = serviceProvider.GetRequiredService<WindowManager>();
 
         return new CailsApp(
             serviceProvider,
@@ -137,7 +140,7 @@ public sealed class CailsAppBuilder
             Options,
             new AppStateMachine(),
             new LifecycleHookRegistry(),
-            new WindowManager(platform, Options.QuitOnLastWindowClosed),
+            windowManager,
             _args);
     }
 }

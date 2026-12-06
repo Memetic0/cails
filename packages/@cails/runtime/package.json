@@ -9,6 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "build:bootstrap": "bun build src/bootstrap.ts --minify --target=browser --format=iife --outfile=bundle/cails-runtime.iife.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "bun test"
   }

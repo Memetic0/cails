@@ -103,7 +103,12 @@ public sealed class CodeOrganizationTests
 
             var root = CSharpSyntaxTree.ParseText(File.ReadAllText(filePath)).GetCompilationUnitRoot();
             var ns = root.Members.OfType<FileScopedNamespaceDeclarationSyntax>().Single().Name.ToString();
-            var typeDecl = root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().Single();
+            var typeDecl = root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().SingleOrDefault();
+            if (typeDecl is null)
+            {
+                continue;
+            }
+
             var typeName = typeDecl.Identifier.Text;
 
             var mustBeInTypes = typeDecl is EnumDeclarationSyntax

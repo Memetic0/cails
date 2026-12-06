@@ -19,4 +19,13 @@ internal static partial class CailsCoreLog
 
     [LoggerMessage(EventId = 1005, Level = LogLevel.Error, Message = "Unhandled exception during Cails ready lifecycle hook")]
     public static partial void ReadyHookFailed(this ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2001, Level = LogLevel.Warning, Message = "Security: Dropped bridge message from untrusted origin '{Origin}' on window '{WindowId}'")]
+    public static partial void UntrustedOriginMessageDropped(this ILogger logger, string origin, string windowId);
+
+    [LoggerMessage(EventId = 2002, Level = LogLevel.Warning, Message = "Security: Blocked navigation to disallowed URI '{TargetUri}' on window '{WindowId}'")]
+    public static partial void NavigationBlocked(this ILogger logger, string targetUri, string windowId);
+
+    [LoggerMessage(EventId = 2003, Level = LogLevel.Error, Message = "Unhandled exception during RPC invocation '{Service}.{Method}' (call {CallId})")]
+    public static partial void RpcInvocationFailed(this ILogger logger, string service, string method, string callId, Exception exception);
 }

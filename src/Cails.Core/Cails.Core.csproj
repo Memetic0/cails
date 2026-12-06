@@ -6,7 +6,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Cails.Assets\Cails.Assets.csproj" />
     <ProjectReference Include="..\Cails.Platform.Abstractions\Cails.Platform.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\packages\@cails\runtime\bundle\cails-runtime.iife.js"
+                      LogicalName="Cails.Core.Bridge.cails-runtime.iife.js" />
   </ItemGroup>
 
   <ItemGroup>

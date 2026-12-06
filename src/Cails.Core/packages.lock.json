@@ -165,6 +165,12 @@
         "resolved": "10.0.15",
         "contentHash": "NjzLiZ1/bYx8VwLqHxNnCfDTQQbCY7P1dwT7JM5FiANiaSfI6UKHi0/sla+jyRbOIbPAMJkhWQ/9pH3tMf+IrQ=="
       },
+      "cails.assets": {
+        "type": "Project",
+        "dependencies": {
+          "Cails.Platform.Abstractions": "[0.1.0, )"
+        }
+      },
       "cails.platform.abstractions": {
         "type": "Project"
       },
