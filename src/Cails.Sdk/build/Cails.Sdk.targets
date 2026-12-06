@@ -1,0 +1,13 @@
+<Project>
+  <UsingTask TaskName="Cails.Sdk.Tasks.CailsEmitTypeScriptBindingsTask"
+             AssemblyFile="$(MSBuildThisFileDirectory)..\lib\net10.0\Cails.Sdk.dll"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\lib\net10.0\Cails.Sdk.dll')" />
+
+  <Target Name="CailsEmitTypeScriptBindings"
+          AfterTargets="CoreCompile"
+          Condition="'$(CailsBindingsOutputDir)' != '' and '@(CailsBindingFile)' != ''">
+    <CailsEmitTypeScriptBindingsTask OutputDirectory="$(CailsBindingsOutputDir)"
+                                     BindingFiles="@(CailsBindingFile)"
+                                     PruneOrphans="$(CailsPruneOrphanBindings)" />
+  </Target>
+</Project>

@@ -14,6 +14,15 @@
     <DefineConstants>$(DefineConstants);CAILS_MACOS</DefineConstants>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Cails.Core\Cails.Core.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Assets\Cails.Assets.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Platform.Mock\Cails.Platform.Mock.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Generators\Cails.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
   <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
     <ProjectReference Include="..\..\src\Cails.Platform.Linux\Cails.Platform.Linux.csproj" />
     <DirectPInvoke Include="__Internal" />

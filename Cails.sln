@@ -38,6 +38,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cails.Assets.Tests", "tests
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cails.Conformance.Tests", "tests\Cails.Conformance.Tests\Cails.Conformance.Tests.csproj", "{B2000000-0000-0000-0000-000000000006}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cails.Generators.Tests", "tests\Cails.Generators.Tests\Cails.Generators.Tests.csproj", "{B2000000-0000-0000-0000-000000000007}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -108,6 +110,10 @@ Global
 		{B2000000-0000-0000-0000-000000000006}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B2000000-0000-0000-0000-000000000006}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B2000000-0000-0000-0000-000000000006}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2000000-0000-0000-0000-000000000007}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2000000-0000-0000-0000-000000000007}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2000000-0000-0000-0000-000000000007}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2000000-0000-0000-0000-000000000007}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{A1000000-0000-0000-0000-000000000001} = {10000000-0000-0000-0000-000000000001}
@@ -126,5 +132,6 @@ Global
 		{B2000000-0000-0000-0000-000000000004} = {10000000-0000-0000-0000-000000000002}
 		{B2000000-0000-0000-0000-000000000005} = {10000000-0000-0000-0000-000000000002}
 		{B2000000-0000-0000-0000-000000000006} = {10000000-0000-0000-0000-000000000002}
+		{B2000000-0000-0000-0000-000000000007} = {10000000-0000-0000-0000-000000000002}
 	EndGlobalSection
 EndGlobal

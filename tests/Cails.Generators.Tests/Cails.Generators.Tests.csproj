@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Verify.Xunit" />
+    <PackageReference Include="Verify.SourceGenerators" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="coverlet.collector" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Cails.Core\Cails.Core.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Assets\Cails.Assets.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Platform.Mock\Cails.Platform.Mock.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Sdk\Cails.Sdk.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Generators\Cails.Generators.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Generators\Cails.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

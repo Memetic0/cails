@@ -13,7 +13,10 @@ namespace Cails.Core.Bridge.Protocol.Serialization;
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(long))]
+[JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
 public sealed partial class CailsProtocolJsonContext : JsonSerializerContext
 {
 }

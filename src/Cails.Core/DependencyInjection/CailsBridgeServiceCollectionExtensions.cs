@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Cails.Assets.Blobs;
 using Cails.Assets.Blobs.Types;
 using Cails.Assets.Middleware;
@@ -61,9 +62,11 @@ public static class CailsBridgeServiceCollectionExtensions
             sp.GetRequiredService<AssetPipelineOptions>(),
             sp.GetServices<IAssetMiddleware>()));
 
-        services.AddSingleton<IServiceInvokerRegistry, ServiceInvokerRegistry>();
+        services.AddSingleton<IServiceInvokerRegistry>(sp => new ServiceInvokerRegistry(sp.GetServices<IServiceInvokerRegistrar>()));
         services.AddSingleton<IActiveCallTracker, ActiveCallTracker>();
-        services.AddSingleton<IBridgeExceptionMapper, BridgeExceptionMapper>();
+        services.AddSingleton<IBridgeExceptionMapper>(sp => new BridgeExceptionMapper(
+            sp.GetRequiredService<CailsSecurityOptions>(),
+            sp.GetServices<JsonSerializerContext>()));
         services.AddSingleton<IStreamDispatcher, StreamDispatcher>();
         services.AddSingleton<IRpcRouter, RpcRouter>();
         services.AddSingleton<IBridgeSecurityGuard, BridgeSecurityGuard>();

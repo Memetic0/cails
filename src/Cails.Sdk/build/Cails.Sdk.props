@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <CailsPruneOrphanBindings Condition="'$(CailsPruneOrphanBindings)' == ''">true</CailsPruneOrphanBindings>
+  </PropertyGroup>
+</Project>

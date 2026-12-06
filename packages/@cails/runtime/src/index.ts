@@ -8,6 +8,7 @@ export type { CailsErrorPayload, CallOptions, WireEnvelope } from "./types/wire.
 export type { TransportAdapter } from "./types/transport.ts";
 export { CailsError, isCailsError } from "./errors/cails-error.ts";
 export { encodeEnvelope, decodeEnvelope } from "./protocol/envelope-codec.ts";
+export { encodeBytes, decodeBytes } from "./protocol/binary.ts";
 export { EventBusClient, type EventHandler } from "./events/event-bus.ts";
 export { CailsRuntimeClient } from "./client/rpc-client.ts";
 export {

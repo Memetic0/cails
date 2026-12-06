@@ -9,6 +9,23 @@ public sealed class ServiceInvokerRegistry : IServiceInvokerRegistry
 {
     private readonly ConcurrentDictionary<string, IServiceMethodInvoker> _invokers = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ServiceInvokerRegistry"/> class and applies any DI-supplied registrars.
+    /// </summary>
+    /// <param name="registrars">Optional collection of generated or custom service registrars.</param>
+    public ServiceInvokerRegistry(IEnumerable<IServiceInvokerRegistrar>? registrars = null)
+    {
+        if (registrars is null)
+        {
+            return;
+        }
+
+        foreach (var registrar in registrars)
+        {
+            registrar.Register(this);
+        }
+    }
+
     /// <inheritdoc />
     public void Register(IServiceMethodInvoker invoker)
     {

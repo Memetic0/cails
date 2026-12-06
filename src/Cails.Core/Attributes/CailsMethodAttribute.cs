@@ -9,6 +9,13 @@ public sealed class CailsMethodAttribute : Attribute
     /// <summary>
     /// Initializes a new instance of the <see cref="CailsMethodAttribute"/> class.
     /// </summary>
+    public CailsMethodAttribute()
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="CailsMethodAttribute"/> class with an explicit wire name.
+    /// </summary>
     /// <param name="name">The custom method name exposed over the JS bridge.</param>
     public CailsMethodAttribute(string name)
     {
@@ -17,7 +24,7 @@ public sealed class CailsMethodAttribute : Attribute
     }
 
     /// <summary>
-    /// Gets the custom method name exposed over the JS bridge.
+    /// Gets or sets the custom method name exposed over the JS bridge.
     /// </summary>
-    public string Name { get; }
+    public string? Name { get; set; }
 }
