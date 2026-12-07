@@ -1,10 +1,28 @@
 <Project>
+  <PropertyGroup>
+    <_CailsSdkTaskAssembly Condition="'$(CailsSdkTasksAssembly)' != '' and Exists('$(CailsSdkTasksAssembly)')">$(CailsSdkTasksAssembly)</_CailsSdkTaskAssembly>
+    <_CailsSdkTaskAssembly Condition="'$(_CailsSdkTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)../tools/net10.0/Cails.Sdk.dll')">$(MSBuildThisFileDirectory)../tools/net10.0/Cails.Sdk.dll</_CailsSdkTaskAssembly>
+    <_CailsSdkTaskAssembly Condition="'$(_CailsSdkTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)../tasks/net10.0/Cails.Sdk.dll')">$(MSBuildThisFileDirectory)../tasks/net10.0/Cails.Sdk.dll</_CailsSdkTaskAssembly>
+    <_CailsSdkTaskAssembly Condition="'$(_CailsSdkTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)../lib/net10.0/Cails.Sdk.dll')">$(MSBuildThisFileDirectory)../lib/net10.0/Cails.Sdk.dll</_CailsSdkTaskAssembly>
+    <_CailsSdkTaskAssembly Condition="'$(_CailsSdkTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)../../../artifacts/bin/Cails.Sdk/release/Cails.Sdk.dll')">$(MSBuildThisFileDirectory)../../../artifacts/bin/Cails.Sdk/release/Cails.Sdk.dll</_CailsSdkTaskAssembly>
+    <_CailsSdkTaskAssembly Condition="'$(_CailsSdkTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)../../../artifacts/bin/Cails.Sdk/debug/Cails.Sdk.dll')">$(MSBuildThisFileDirectory)../../../artifacts/bin/Cails.Sdk/debug/Cails.Sdk.dll</_CailsSdkTaskAssembly>
+  </PropertyGroup>
+
   <UsingTask TaskName="Cails.Sdk.Tasks.CailsEmitTypeScriptBindingsTask"
-             AssemblyFile="$(MSBuildThisFileDirectory)..\lib\net10.0\Cails.Sdk.dll"
-             Condition="Exists('$(MSBuildThisFileDirectory)..\lib\net10.0\Cails.Sdk.dll')" />
-  <UsingTask TaskName="Cails.Sdk.Tasks.CailsEmitTypeScriptBindingsTask"
-             AssemblyFile="$(CailsSdkTasksAssembly)"
-             Condition="'$(CailsSdkTasksAssembly)' != '' and Exists('$(CailsSdkTasksAssembly)')" />
+             AssemblyFile="$(_CailsSdkTaskAssembly)"
+             Condition="'$(_CailsSdkTaskAssembly)' != '' and Exists('$(_CailsSdkTaskAssembly)')" />
+  <UsingTask TaskName="Cails.Sdk.Tasks.CailsEmbedAssetsTask"
+             AssemblyFile="$(_CailsSdkTaskAssembly)"
+             Condition="'$(_CailsSdkTaskAssembly)' != '' and Exists('$(_CailsSdkTaskAssembly)')" />
+
+  <Target Name="CailsGuardAnalyzerProjectReferences"
+          BeforeTargets="AssignProjectConfiguration;PrepareProjectReferences;_GetProjectReferenceTargetFrameworkProperties">
+    <ItemGroup>
+      <ProjectReference Update="@(ProjectReference)"
+                        Condition="'%(ProjectReference.OutputItemType)' == 'Analyzer'"
+                        GlobalPropertiesToRemove="%(ProjectReference.GlobalPropertiesToRemove);PublishAot;PublishTrimmed;PublishSingleFile;SelfContained;RuntimeIdentifier;OptimizationPreference;StripSymbols" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="CailsEnsureMinimumNativeAotPackVersions"
           BeforeTargets="ProcessFrameworkReferences"
@@ -13,18 +31,57 @@
       <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler"
                            Condition="'%(TargetFramework)' == 'net10.0' and '%(ILCompilerPackVersion)' != '' and $([MSBuild]::VersionLessThan('%(ILCompilerPackVersion)', '10.0.14'))"
                            ILCompilerPackVersion="10.0.14" />
-      <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks"
-                       Condition="'%(TargetFramework)' == 'net10.0' and '%(ILLinkPackVersion)' != '' and $([MSBuild]::VersionLessThan('%(ILLinkPackVersion)', '10.0.14'))"
-                       ILLinkPackVersion="10.0.14" />
       <KnownRuntimePack Update="Microsoft.NETCore.App"
                         Condition="'%(TargetFramework)' == 'net10.0' and '%(RuntimePackLabels)' == 'NativeAOT' and '%(LatestRuntimeFrameworkVersion)' != '' and $([MSBuild]::VersionLessThan('%(LatestRuntimeFrameworkVersion)', '10.0.14'))"
                         LatestRuntimeFrameworkVersion="10.0.14" />
     </ItemGroup>
   </Target>
 
+  <Target Name="CailsBuildFrontend"
+          BeforeTargets="CailsEmbedFrontendAssets"
+          Condition="'$(CailsEmbedAssets)' == 'true' and '$(CailsAutoBuildFrontend)' == 'true' and '$(CailsSkipFrontendBuild)' != 'true' and '$(CailsFrontendDir)' != '' and Exists('$(CailsFrontendDir)\package.json')">
+    <PropertyGroup>
+      <_CailsAutoPm Condition="Exists('$(CailsFrontendDir)\bun.lock') or Exists('$(CailsFrontendDir)\bun.lockb')">bun</_CailsAutoPm>
+      <_CailsAutoPm Condition="'$(_CailsAutoPm)' == '' and Exists('$(CailsFrontendDir)\pnpm-lock.yaml')">pnpm</_CailsAutoPm>
+      <_CailsAutoPm Condition="'$(_CailsAutoPm)' == ''">npm</_CailsAutoPm>
+      <_CailsInstallCmd Condition="'$(CailsFrontendInstallCommand)' != ''">$(CailsFrontendInstallCommand)</_CailsInstallCmd>
+      <_CailsInstallCmd Condition="'$(_CailsInstallCmd)' == ''">$(_CailsAutoPm) install</_CailsInstallCmd>
+      <_CailsBuildCmd Condition="'$(CailsFrontendBuildCommand)' != ''">$(CailsFrontendBuildCommand)</_CailsBuildCmd>
+      <_CailsBuildCmd Condition="'$(_CailsBuildCmd)' == ''">$(_CailsAutoPm) run build</_CailsBuildCmd>
+    </PropertyGroup>
+    <Exec Command="$(_CailsInstallCmd)"
+          WorkingDirectory="$(CailsFrontendDir)"
+          Condition="!Exists('$(CailsFrontendDir)\node_modules')" />
+    <Exec Command="$(_CailsBuildCmd)"
+          WorkingDirectory="$(CailsFrontendDir)" />
+  </Target>
+
+  <Target Name="CailsEmbedFrontendAssets"
+          BeforeTargets="AssignTargetPaths;BeforeCompile;CoreCompile;PrepareResourceNames"
+          Condition="'$(CailsEmbedAssets)' == 'true' and '$(_CailsSdkTaskAssembly)' != '' and Exists('$(_CailsSdkTaskAssembly)') and ('@(CailsAssets)' != '' or ('$(CailsAssetsDir)' != '' and Exists('$(CailsAssetsDir)')))">
+    <PropertyGroup>
+      <_CailsAssetsIntermediateDir Condition="'$(CailsAssetsIntermediateDir)' != ''">$(CailsAssetsIntermediateDir)</_CailsAssetsIntermediateDir>
+      <_CailsAssetsIntermediateDir Condition="'$(_CailsAssetsIntermediateDir)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'cails-assets'))</_CailsAssetsIntermediateDir>
+      <_CailsGeneratedAssetsFile Condition="'$(CailsGeneratedAssetsFile)' != ''">$(CailsGeneratedAssetsFile)</_CailsGeneratedAssetsFile>
+      <_CailsGeneratedAssetsFile Condition="'$(_CailsGeneratedAssetsFile)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'CailsEmbeddedAssets.g.cs'))</_CailsGeneratedAssetsFile>
+    </PropertyGroup>
+    <CailsEmbedAssetsTask AssetsDirectory="$(CailsAssetsDir)"
+                          AssetFiles="@(CailsAssets)"
+                          IntermediateDirectory="$(_CailsAssetsIntermediateDir)"
+                          GeneratedSourcePath="$(_CailsGeneratedAssetsFile)">
+      <Output TaskParameter="EmbeddedResources" ItemName="_CailsEmbeddedResourceItems" />
+    </CailsEmbedAssetsTask>
+
+    <ItemGroup Condition="'@(_CailsEmbeddedResourceItems)' != ''">
+      <Compile Include="$(_CailsGeneratedAssetsFile)" Condition="Exists('$(_CailsGeneratedAssetsFile)')" />
+      <FileWrites Include="$(_CailsGeneratedAssetsFile)" Condition="Exists('$(_CailsGeneratedAssetsFile)')" />
+      <FileWrites Include="@(_CailsEmbeddedResourceItems)" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="CailsEmitTypeScriptBindings"
           AfterTargets="CoreCompile"
-          Condition="'$(CailsBindingsOutputDir)' != '' and ('@(CailsBindingFile)' != '' or Exists('@(IntermediateAssembly)'))">
+          Condition="'$(CailsBindingsOutputDir)' != '' and '$(_CailsSdkTaskAssembly)' != '' and Exists('$(_CailsSdkTaskAssembly)') and ('@(CailsBindingFile)' != '' or Exists('@(IntermediateAssembly)'))">
     <CailsEmitTypeScriptBindingsTask OutputDirectory="$(CailsBindingsOutputDir)"
                                      BindingFiles="@(CailsBindingFile)"
                                      AssemblyPath="@(IntermediateAssembly)"

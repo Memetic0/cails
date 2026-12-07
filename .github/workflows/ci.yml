@@ -13,13 +13,13 @@ jobs:
         include:
           - os: ubuntu-24.04
             rid: linux-x64
-            run_aot_smoke: true
+            exe_suffix: ""
           - os: macos-14
             rid: osx-arm64
-            run_aot_smoke: true
+            exe_suffix: ""
           - os: windows-latest
             rid: win-x64
-            run_aot_smoke: false
+            exe_suffix: ".exe"
 
     runs-on: ${{ matrix.os }}
 
@@ -31,7 +31,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb clang cmake binutils zlib1g-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb clang cmake binutils zlib1g-dev dpkg
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
@@ -68,11 +68,21 @@ jobs:
           --collect:"XPlat Code Coverage"
           --results-directory ./TestResults
 
-      - name: NativeAOT Static Archive Link Smoke Test
-        if: matrix.run_aot_smoke
+      - name: NativeAOT Static Archive Link & Size Budget Smoke Test
+        shell: bash
         run: |
-          dotnet publish tests/Cails.NativeLink.Smoke/Cails.NativeLink.Smoke.csproj -c Release -r ${{ matrix.rid }} -p:NuGetLockFilePath=artifacts/obj/aot-${{ matrix.rid }}.lock.json
-          ./artifacts/publish/Cails.NativeLink.Smoke/release_${{ matrix.rid }}/Cails.NativeLink.Smoke
+          dotnet publish tests/Cails.NativeLink.Smoke/Cails.NativeLink.Smoke.csproj -c Release -r ${{ matrix.rid }} -p:OptimizationPreference=Size -p:NuGetLockFilePath=artifacts/obj/aot-${{ matrix.rid }}.lock.json
+          BIN="./artifacts/publish/Cails.NativeLink.Smoke/release_${{ matrix.rid }}/Cails.NativeLink.Smoke${{ matrix.exe_suffix }}"
+          "$BIN"
+          SIZE=$(wc -c < "$BIN")
+          echo "NativeAOT smoke binary size (${{ matrix.rid }}): $SIZE bytes"
+          test "$SIZE" -le 18874368
+
+      - name: Showcase Apps Headless Smoke Verification
+        shell: bash
+        run: |
+          dotnet run --project samples/MarkdownNotes/MarkdownNotes.csproj -c Release --no-build -- --smoke
+          dotnet run --project samples/SystemMonitor/SystemMonitor.csproj -c Release --no-build -- --smoke
 
       - name: TypeScript @cails/runtime Typecheck & Tests
         run: |

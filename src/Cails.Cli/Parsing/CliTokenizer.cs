@@ -21,6 +21,11 @@ public static class CliTokenizer
         "cails-root",
         "bounds-file",
         "cwd",
+        "f", "format",
+        "b", "binary",
+        "arch",
+        "icon",
+        "description",
     };
 
     /// <summary>Tokenizes raw command-line arguments into <see cref="CliCommandOptions"/>.</summary>
@@ -59,7 +64,12 @@ public static class CliTokenizer
                     continue;
                 }
 
-                if (ValueOptions.Contains(body) && i + 1 < args.Count)
+                var isSubcommandVersion = string.Equals(body, "version", StringComparison.OrdinalIgnoreCase)
+                    && positionals.Count > 0
+                    && i + 1 < args.Count
+                    && !args[i + 1].StartsWith('-');
+
+                if ((ValueOptions.Contains(body) || isSubcommandVersion) && i + 1 < args.Count)
                 {
                     values[body] = args[++i];
                 }

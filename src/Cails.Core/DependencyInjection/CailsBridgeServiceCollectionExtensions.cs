@@ -25,6 +25,20 @@ namespace Cails.Core.DependencyInjection;
 public static class CailsBridgeServiceCollectionExtensions
 {
     /// <summary>
+    /// Registers the Cails bridge using the auto-discovered embedded asset provider (falling back to <c>wwwroot</c> on disk or empty in-memory).
+    /// </summary>
+    public static IServiceCollection AddCailsBridge(
+        this IServiceCollection services,
+        Action<CailsSecurityOptions>? configureSecurity = null,
+        Action<AssetPipelineOptions>? configureAssets = null,
+        Action<BlobStoreOptions>? configureBlobs = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var provider = ResolveDefaultAssetProvider();
+        return services.AddCailsBridge(provider, configureSecurity, configureAssets, configureBlobs);
+    }
+
+    /// <summary>
     /// Registers the Cails in-memory asset pipeline, binary blob store, binary gRPC router, Mediator, and security policies.
     /// </summary>
     public static IServiceCollection AddCailsBridge(
@@ -74,6 +88,19 @@ public static class CailsBridgeServiceCollectionExtensions
         services.AddSingleton<INavigationPolicy, NavigationPolicy>();
         services.AddSingleton<IBridgeHost, BridgeHost>();
         return services;
+    }
+
+    private static IAssetProvider ResolveDefaultAssetProvider()
+    {
+        if (EmbeddedAssetRegistry.TryCreate() is { } embedded)
+        {
+            return embedded;
+        }
+
+        var wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        return Directory.Exists(wwwroot)
+            ? new PhysicalDirectoryAssetProvider(wwwroot)
+            : new InMemoryAssetProvider([]);
     }
 
     private static void ApplyDevEnvironmentOverrides(CailsSecurityOptions options)

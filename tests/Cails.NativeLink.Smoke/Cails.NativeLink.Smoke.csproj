@@ -21,7 +21,8 @@
     <ProjectReference Include="..\..\src\Cails.Platform.Mock\Cails.Platform.Mock.csproj" />
     <ProjectReference Include="..\..\src\Cails.Generators\Cails.Generators.csproj"
                       OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false" />
+                      ReferenceOutputAssembly="false"
+                      GlobalPropertiesToRemove="PublishAot;PublishTrimmed;PublishSingleFile;SelfContained;RuntimeIdentifier;OptimizationPreference;StripSymbols" />
   </ItemGroup>
 
   <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">

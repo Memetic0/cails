@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsCailsRuntimeLibrary>true</IsCailsRuntimeLibrary>
+    <Description>All-in-one Cails metapackage bundling Cails.Core, Cails.Assets, native WebView platform backends, Cails.Generators Roslyn source generator, and Cails.Sdk MSBuild targets.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cails.Core\Cails.Core.csproj" />
+    <ProjectReference Include="..\Cails.Assets\Cails.Assets.csproj" />
+    <ProjectReference Include="..\Cails.Platform.Windows\Cails.Platform.Windows.csproj" />
+    <ProjectReference Include="..\Cails.Platform.MacOS\Cails.Platform.MacOS.csproj" />
+    <ProjectReference Include="..\Cails.Platform.Linux\Cails.Platform.Linux.csproj" />
+    <ProjectReference Include="..\Cails.Platform.Mock\Cails.Platform.Mock.csproj" />
+    <ProjectReference Include="..\Cails.Generators\Cails.Generators.csproj"
+                      PrivateAssets="all"
+                      ReferenceOutputAssembly="false"
+                      GlobalPropertiesToRemove="PublishAot;PublishTrimmed;PublishSingleFile;SelfContained;RuntimeIdentifier;OptimizationPreference;StripSymbols" />
+    <ProjectReference Include="..\Cails.Sdk\Cails.Sdk.csproj"
+                      PrivateAssets="all"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../artifacts/bin/Cails.Generators/$(Configuration.ToLowerInvariant())/Cails.Generators.dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs/Cails.Generators.dll"
+          Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)../../artifacts/bin/Cails.Sdk/$(Configuration.ToLowerInvariant())/Cails.Sdk.dll"
+          Pack="true"
+          PackagePath="tools/net10.0/Cails.Sdk.dll"
+          Visible="false" />
+    <None Include="../Cails.Sdk/build/Cails.Sdk.props" Pack="true" PackagePath="build/Cails.props" Visible="false" />
+    <None Include="../Cails.Sdk/build/Cails.Sdk.targets" Pack="true" PackagePath="build/Cails.targets" Visible="false" />
+    <None Include="../Cails.Sdk/build/Cails.Sdk.props" Pack="true" PackagePath="buildTransitive/Cails.props" Visible="false" />
+    <None Include="../Cails.Sdk/build/Cails.Sdk.targets" Pack="true" PackagePath="buildTransitive/Cails.targets" Visible="false" />
+  </ItemGroup>
+</Project>

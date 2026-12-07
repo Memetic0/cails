@@ -57,13 +57,10 @@ public static class ProjectScaffolder
                   <ProjectReference Include="{repoRoot}/src/Cails.Core/Cails.Core.csproj" />
                   <ProjectReference Include="{repoRoot}/src/Cails.Assets/Cails.Assets.csproj" />
                   <ProjectReference Include="{repoRoot}/src/Cails.Platform.Mock/Cails.Platform.Mock.csproj" />
-                  <ProjectReference Include="{repoRoot}/src/Cails.Generators/Cails.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+                  <ProjectReference Include="{repoRoot}/src/Cails.Generators/Cails.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;PublishTrimmed;PublishSingleFile;SelfContained;RuntimeIdentifier;OptimizationPreference;StripSymbols" />
               """
             : """
-                  <PackageReference Include="Cails.Core" Version="0.1.0" />
-                  <PackageReference Include="Cails.Assets" Version="0.1.0" />
-                  <PackageReference Include="Cails.Platform.Mock" Version="0.1.0" />
-                  <PackageReference Include="Cails.Generators" Version="0.1.0" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+                  <PackageReference Include="Cails" Version="0.2.0" />
               """;
 
         return new Dictionary<string, string>(StringComparer.Ordinal)

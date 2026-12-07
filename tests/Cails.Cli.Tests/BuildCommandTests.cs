@@ -12,12 +12,11 @@ public sealed class BuildCommandTests
     public void BuildPublishArgumentsEmitsAotAndSingleFileFlagsAccurately()
     {
         var aotArgs = BuildCommand.BuildPublishArguments("/tmp/App.csproj", "Release", "linux-x64", "/tmp/out", useAot: true);
-        Assert.Contains("-p:PublishAot=true", aotArgs, StringComparison.Ordinal);
+        Assert.Contains("-p:CailsPublishMode=aot", aotArgs, StringComparison.Ordinal);
         Assert.Contains("--self-contained true", aotArgs, StringComparison.Ordinal);
 
         var sfArgs = BuildCommand.BuildPublishArguments("/tmp/App.csproj", "Release", "linux-x64", "/tmp/out", useAot: false);
-        Assert.Contains("-p:PublishSingleFile=true", sfArgs, StringComparison.Ordinal);
-        Assert.Contains("-p:PublishAot=false", sfArgs, StringComparison.Ordinal);
+        Assert.Contains("-p:CailsPublishMode=singlefile", sfArgs, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -70,11 +69,23 @@ public sealed class BuildCommandTests
             var exeName = OperatingSystem.IsWindows() ? "BuildSample.exe" : "BuildSample";
             var exePath = Path.Combine(buildBin, exeName);
             Assert.True(File.Exists(exePath), $"Expected runnable binary at '{exePath}'.");
-            Assert.True(File.Exists(Path.Combine(buildBin, "wwwroot", "index.html")), "Expected bundled frontend index.html in build/bin/wwwroot.");
+            Assert.False(Directory.Exists(Path.Combine(buildBin, "wwwroot")), "Default single-binary build should embed assets without an external wwwroot folder.");
 
-            var (runRc, runOut, runErr) = await CliTestHarness.RunProcessAsync(exePath, "--cails-smoke-verify", buildBin);
-            Assert.True(runRc == 0, $"Published binary failed smoke verify:\n{runOut}\n{runErr}");
-            Assert.Contains("BuildSample smoke verify OK", runOut, StringComparison.Ordinal);
+            // Copy ONLY the standalone binary into a clean empty directory to verify Profile A + embed.FS parity (G-P7.T1.S4, G-P7.T2.S2)
+            var isolatedDir = CliTestHarness.CreateTempDir("cails-sf-isolated");
+            try
+            {
+                var isolatedExe = Path.Combine(isolatedDir, exeName);
+                File.Copy(exePath, isolatedExe, overwrite: true);
+                var (runRc, runOut, runErr) = await CliTestHarness.RunProcessAsync(isolatedExe, "--cails-smoke-verify", isolatedDir);
+                Assert.True(runRc == 0, $"Published binary failed smoke verify from isolated dir:\n{runOut}\n{runErr}");
+                Assert.Contains("BuildSample smoke verify OK", runOut, StringComparison.Ordinal);
+                Assert.Contains("assets=embedded", runOut, StringComparison.Ordinal);
+            }
+            finally
+            {
+                CliTestHarness.DeleteDirBestEffort(isolatedDir);
+            }
         }
         finally
         {

@@ -40,6 +40,9 @@ public sealed class MockWebViewHandle : IWebViewHandle
     /// <summary>Gets all JSON messages sent from C# to JavaScript.</summary>
     public IReadOnlyList<string> SentMessagesToJs => _sentMessagesToJs.ToArray();
 
+    /// <summary>Clears the recorded outbound messages queue for high-volume stress testing.</summary>
+    public void ClearSentMessages() => _sentMessagesToJs.Clear();
+
     /// <summary>Gets all JavaScript snippets evaluated via <see cref="EvaluateJavaScriptAsync"/>.</summary>
     public IReadOnlyList<string> EvaluatedScripts => _evaluatedScripts.ToArray();
 

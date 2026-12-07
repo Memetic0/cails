@@ -219,6 +219,9 @@
           "Microsoft.Extensions.Logging.Console": "[10.0.15, )"
         }
       },
+      "cails.generators": {
+        "type": "Project"
+      },
       "cails.platform.abstractions": {
         "type": "Project"
       },

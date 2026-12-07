@@ -1,5 +1,28 @@
 <Project>
   <PropertyGroup>
     <CailsPruneOrphanBindings Condition="'$(CailsPruneOrphanBindings)' == ''">true</CailsPruneOrphanBindings>
+    <CailsEmbedAssets Condition="'$(CailsEmbedAssets)' == ''">true</CailsEmbedAssets>
+    <CailsFrontendDir Condition="'$(CailsFrontendDir)' == '' and Exists('$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), `..`, `..`, `frontend`, `package.json`))')">$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), '..', '..', 'frontend'))</CailsFrontendDir>
+    <CailsFrontendDir Condition="'$(CailsFrontendDir)' == '' and Exists('$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), `frontend`, `package.json`))')">$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), 'frontend'))</CailsFrontendDir>
+    <CailsFrontendDir Condition="'$(CailsFrontendDir)' == '' and Exists('$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), `frontend`, `dist`))')">$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), 'frontend'))</CailsFrontendDir>
+    <CailsAssetsDir Condition="'$(CailsAssetsDir)' == '' and '$(CailsFrontendDir)' != ''">$([MSBuild]::NormalizePath($(CailsFrontendDir), 'dist'))</CailsAssetsDir>
+    <CailsAutoBuildFrontend Condition="'$(CailsAutoBuildFrontend)' == '' and ('$(Configuration)' == 'Release' or '$(_IsPublishing)' == 'true')">true</CailsAutoBuildFrontend>
+    <CailsAutoBuildFrontend Condition="'$(CailsAutoBuildFrontend)' == ''">false</CailsAutoBuildFrontend>
+
+    <!-- Cails publish profile mapping (project-scoped so netstandard2.0 analyzer ProjectReferences stay unaffected) -->
+    <PublishAot Condition="'$(CailsPublishMode)' == 'aot'">true</PublishAot>
+    <PublishAot Condition="'$(CailsPublishMode)' == 'singlefile'">false</PublishAot>
+    <PublishSingleFile Condition="'$(CailsPublishMode)' == 'singlefile'">true</PublishSingleFile>
+    <PublishTrimmed Condition="'$(CailsPublishMode)' == 'singlefile'">true</PublishTrimmed>
+    <IncludeNativeLibrariesForSelfExtract Condition="'$(CailsPublishMode)' == 'singlefile'">true</IncludeNativeLibrariesForSelfExtract>
+
+    <!-- NativeAOT size & startup defaults when PublishAot is enabled -->
+    <OptimizationPreference Condition="'$(PublishAot)' == 'true' and '$(OptimizationPreference)' == ''">Size</OptimizationPreference>
+    <StripSymbols Condition="'$(PublishAot)' == 'true' and '$(StripSymbols)' == '' and '$([MSBuild]::IsOSPlatform(Windows))' != 'true'">true</StripSymbols>
+    <InvariantGlobalization Condition="'$(PublishAot)' == 'true' and '$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
+
+    <!-- Optional Windows resource embedding hooks -->
+    <ApplicationIcon Condition="'$(CailsWindowsIcon)' != '' and Exists('$(CailsWindowsIcon)') and '$(ApplicationIcon)' == ''">$(CailsWindowsIcon)</ApplicationIcon>
+    <ApplicationManifest Condition="'$(CailsWindowsManifest)' != '' and Exists('$(CailsWindowsManifest)') and '$(ApplicationManifest)' == ''">$(CailsWindowsManifest)</ApplicationManifest>
   </PropertyGroup>
 </Project>

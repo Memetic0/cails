@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json;
+using Cails.Assets.Pipeline;
+using Cails.Assets.Pipeline.Types;
 using Cails.Assets.Providers;
 using Cails.Assets.Providers.Types;
 using Cails.Core.Bridge.Hosting;
@@ -24,13 +26,14 @@ var mockHost = new MockPlatformHost();
 builder.UsePlatform(mockHost);
 
 var wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
-IAssetProvider assets = Directory.Exists(wwwroot)
-    ? new PhysicalDirectoryAssetProvider(wwwroot)
-    : new InMemoryAssetProvider([
-        new KeyValuePair<string, AssetEntry>(
-            "index.html",
-            new AssetEntry(Encoding.UTF8.GetBytes("<!doctype html><html><body><h1>{{ProjectName}}</h1></body></html>"), "text/html; charset=utf-8", "\"fallback\"", false)),
-    ]);
+IAssetProvider assets = EmbeddedAssetRegistry.TryCreate()
+    ?? (Directory.Exists(wwwroot)
+        ? (IAssetProvider)new PhysicalDirectoryAssetProvider(wwwroot)
+        : new InMemoryAssetProvider([
+            new KeyValuePair<string, AssetEntry>(
+                "index.html",
+                new AssetEntry(Encoding.UTF8.GetBytes("<!doctype html><html><body><h1>{{ProjectName}}</h1></body></html>"), "text/html; charset=utf-8", "\"fallback\"", false)),
+        ]));
 
 builder.Services.AddCailsBridge(assets);
 builder.AddGeneratedServices();
@@ -40,6 +43,14 @@ _ = app.Services.GetRequiredService<IBridgeHost>();
 
 if (isSmokeVerify)
 {
+    var pipeline = app.Services.GetRequiredService<IAssetPipeline>();
+    var indexRes = await pipeline.HandleAsync(new AssetRequest("GET", new Uri("cails://app/index.html"), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)));
+    if (indexRes.StatusCode != 200 || indexRes.Body.Length == 0)
+    {
+        Console.Error.WriteLine($"Smoke verification failed: /index.html returned {indexRes.StatusCode}.");
+        return 1;
+    }
+
     var win = (MockWindowHandle)await app.Windows.CreateMainAsync(new WindowOptions("{{ProjectName}}", InitialUri: app.Options.ResolveInitialUri()));
     var reqWriter = new ProtoWriter(32);
     reqWriter.WriteStringField(1, "Cails");
@@ -58,7 +69,8 @@ if (isSmokeVerify)
         return 1;
     }
 
-    Console.WriteLine("{{ProjectName}} smoke verify OK");
+    var sourceKind = assets is EmbeddedAssetProvider ? "embedded" : "fallback";
+    Console.WriteLine($"{{ProjectName}} smoke verify OK (assets={sourceKind}, indexBytes={indexRes.Body.Length})");
     return 0;
 }
 

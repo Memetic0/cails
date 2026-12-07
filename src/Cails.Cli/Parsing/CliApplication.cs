@@ -85,6 +85,7 @@ public sealed class CliApplication
         new DoctorCommand(),
         new GenerateCommand(),
         new BuildCommand(),
+        new PackageCommand(),
         new DevCommand(),
     ];
 }

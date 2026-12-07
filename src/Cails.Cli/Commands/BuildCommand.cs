@@ -63,11 +63,11 @@ public sealed class BuildCommand : ICliCommand
         var rid = options.GetValue("rid", "runtime") ?? ResolveDefaultRid();
         var useAot = options.HasFlag("aot") || (!options.HasFlag("no-aot") && manifest.Backend.Aot);
 
-        var publishArgs = BuildPublishArguments(csprojPath, configuration, rid, outputDir, useAot);
+        var publishArgs = BuildPublishArguments(csprojPath, configuration, rid, outputDir, useAot, distDir);
         var publishCode = await RunProcessAsync("dotnet", publishArgs, projectRoot, stdout, stderr, ct).ConfigureAwait(false);
         if (publishCode != 0) { return publishCode; }
 
-        if (Directory.Exists(distDir))
+        if (options.HasFlag("external-assets") && Directory.Exists(distDir))
         {
             CopyDirectory(distDir, Path.Combine(outputDir, "wwwroot"));
         }
@@ -77,18 +77,28 @@ public sealed class BuildCommand : ICliCommand
     }
 
     /// <summary>Constructs deterministic <c>dotnet publish</c> arguments for SingleFile or NativeAOT builds.</summary>
-    public static string BuildPublishArguments(string csprojPath, string configuration, string rid, string outputDir, bool useAot)
+    public static string BuildPublishArguments(
+        string csprojPath,
+        string configuration,
+        string rid,
+        string outputDir,
+        bool useAot,
+        string? assetsDir = null)
     {
         var modeFlags = useAot
-            ? "-p:PublishAot=true"
-            : "-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishAot=false";
+            ? "-p:CailsPublishMode=aot -p:OptimizationPreference=Size"
+            : "-p:CailsPublishMode=singlefile";
+
+        var assetsFlags = !string.IsNullOrWhiteSpace(assetsDir)
+            ? $" -p:CailsAutoBuildFrontend=false -p:CailsAssetsDir=\"{assetsDir}\""
+            : " -p:CailsAutoBuildFrontend=false";
 
         var nugetCfg = Environment.GetEnvironmentVariable("CAILS_NUGET_CONFIG");
         var cfgArg = !string.IsNullOrWhiteSpace(nugetCfg) && File.Exists(nugetCfg)
             ? $" --configfile \"{nugetCfg}\""
             : string.Empty;
 
-        return $"publish \"{csprojPath}\" -c {configuration} -r {rid} --self-contained true {modeFlags} -o \"{outputDir}\"{cfgArg}";
+        return $"publish \"{csprojPath}\" -c {configuration} -r {rid} --self-contained true {modeFlags}{assetsFlags} -o \"{outputDir}\"{cfgArg}";
     }
 
     private static string ResolveDefaultRid()

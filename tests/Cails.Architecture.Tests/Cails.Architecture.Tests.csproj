@@ -18,5 +18,6 @@
     <ProjectReference Include="..\..\src\Cails.Core\Cails.Core.csproj" />
     <ProjectReference Include="..\..\src\Cails.Assets\Cails.Assets.csproj" />
     <ProjectReference Include="..\..\src\Cails.Platform.Mock\Cails.Platform.Mock.csproj" />
+    <ProjectReference Include="..\..\src\Cails.Generators\Cails.Generators.csproj" />
   </ItemGroup>
 </Project>
