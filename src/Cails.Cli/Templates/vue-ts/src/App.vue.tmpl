@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from "vue";
+import { Window } from "@cails/runtime";
+import { GreetService, onCailsEvent, type GreetedEvent } from "./bindings";
+
+const name = ref("Cails");
+const greeting = ref("Ready.");
+const lastEvent = ref<GreetedEvent | null>(null);
+let unsub: (() => void) | null = null;
+
+onMounted(() => {
+  unsub = onCailsEvent("greet:updated", (ev) => {
+    lastEvent.value = ev;
+  });
+});
+
+onUnmounted(() => {
+  unsub?.();
+});
+
+async function handleGreet() {
+  const reply = await GreetService.greetAsync(name.value);
+  greeting.value = `${reply.message} (#${reply.totalGreetings})`;
+}
+
+function updateTitle() {
+  void Window.setTitle(`{{ProjectName}} — ${name.value || "World"}`);
+}
+
+function minimizeWindow() {
+  void Window.minimize();
+}
+</script>
+
+<template>
+  <main>
+    <h1>{{ProjectName}}</h1>
+    <p class="meta">Vue 3 + Cails binary gRPC &amp; Mediator</p>
+    <div class="row">
+      <input v-model="name" placeholder="Enter your name" />
+      <button type="button" @click="handleGreet">Greet</button>
+    </div>
+    <p>{{ greeting }}</p>
+    <p class="meta">
+      {{ lastEvent ? `Events received: ${lastEvent.totalGreetings} (${lastEvent.message})` : "Events received: 0" }}
+    </p>
+    <div class="row">
+      <button type="button" @click="updateTitle">Set Title</button>
+      <button type="button" @click="minimizeWindow">Minimize</button>
+    </div>
+  </main>
+</template>

@@ -7,6 +7,23 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Cails.Core\Cails.Core.csproj" />
+    <ProjectReference Include="..\Cails.Assets\Cails.Assets.csproj" />
+    <ProjectReference Include="..\Cails.Generators\Cails.Generators.csproj" />
+    <ProjectReference Include="..\Cails.Sdk\Cails.Sdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Templates\**\*" WithCulture="false" />
+    <EmbeddedResource Include="..\..\packages\@cails\runtime\dist\index.js"
+                      Link="VendorRuntime\index.js"
+                      LogicalName="Cails.Cli.VendorRuntime.index.js" />
+    <EmbeddedResource Include="..\..\packages\@cails\runtime\dist\index.d.ts"
+                      Link="VendorRuntime\index.d.ts"
+                      LogicalName="Cails.Cli.VendorRuntime.index.d.ts" />
   </ItemGroup>
 </Project>

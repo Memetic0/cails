@@ -5,5 +5,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" />
+    <None Include="build\Cails.Sdk.props" Pack="true" PackagePath="build\" />
+    <None Include="build\Cails.Sdk.targets" Pack="true" PackagePath="build\" />
   </ItemGroup>
 </Project>

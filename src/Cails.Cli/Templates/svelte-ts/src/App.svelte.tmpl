@@ -1,0 +1,34 @@
+<script lang="ts">
+  import { Window } from "@cails/runtime";
+  import { GreetService, onCailsEvent, type GreetedEvent } from "./bindings";
+
+  let name = $state("Cails");
+  let greeting = $state("Ready.");
+  let lastEvent = $state<GreetedEvent | null>(null);
+
+  $effect(() => onCailsEvent("greet:updated", (ev) => {
+    lastEvent = ev;
+  }));
+
+  async function handleGreet() {
+    const reply = await GreetService.greetAsync(name);
+    greeting = `${reply.message} (#${reply.totalGreetings})`;
+  }
+</script>
+
+<main>
+  <h1>{{ProjectName}}</h1>
+  <p class="meta">Svelte 5 + Cails binary gRPC &amp; Mediator</p>
+  <div class="row">
+    <input bind:value={name} placeholder="Enter your name" />
+    <button type="button" onclick={() => void handleGreet()}>Greet</button>
+  </div>
+  <p>{greeting}</p>
+  <p class="meta">
+    {lastEvent ? `Events received: ${lastEvent.totalGreetings} (${lastEvent.message})` : "Events received: 0"}
+  </p>
+  <div class="row">
+    <button type="button" onclick={() => void Window.setTitle(`{{ProjectName}} — ${name || "World"}`)}>Set Title</button>
+    <button type="button" onclick={() => void Window.minimize()}>Minimize</button>
+  </div>
+</main>

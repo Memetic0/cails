@@ -2,12 +2,32 @@
   <UsingTask TaskName="Cails.Sdk.Tasks.CailsEmitTypeScriptBindingsTask"
              AssemblyFile="$(MSBuildThisFileDirectory)..\lib\net10.0\Cails.Sdk.dll"
              Condition="Exists('$(MSBuildThisFileDirectory)..\lib\net10.0\Cails.Sdk.dll')" />
+  <UsingTask TaskName="Cails.Sdk.Tasks.CailsEmitTypeScriptBindingsTask"
+             AssemblyFile="$(CailsSdkTasksAssembly)"
+             Condition="'$(CailsSdkTasksAssembly)' != '' and Exists('$(CailsSdkTasksAssembly)')" />
+
+  <Target Name="CailsEnsureMinimumNativeAotPackVersions"
+          BeforeTargets="ProcessFrameworkReferences"
+          Condition="'$(CailsDisableMinimumAotPackFloor)' != 'true'">
+    <ItemGroup>
+      <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler"
+                           Condition="'%(TargetFramework)' == 'net10.0' and '%(ILCompilerPackVersion)' != '' and $([MSBuild]::VersionLessThan('%(ILCompilerPackVersion)', '10.0.14'))"
+                           ILCompilerPackVersion="10.0.14" />
+      <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks"
+                       Condition="'%(TargetFramework)' == 'net10.0' and '%(ILLinkPackVersion)' != '' and $([MSBuild]::VersionLessThan('%(ILLinkPackVersion)', '10.0.14'))"
+                       ILLinkPackVersion="10.0.14" />
+      <KnownRuntimePack Update="Microsoft.NETCore.App"
+                        Condition="'%(TargetFramework)' == 'net10.0' and '%(RuntimePackLabels)' == 'NativeAOT' and '%(LatestRuntimeFrameworkVersion)' != '' and $([MSBuild]::VersionLessThan('%(LatestRuntimeFrameworkVersion)', '10.0.14'))"
+                        LatestRuntimeFrameworkVersion="10.0.14" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="CailsEmitTypeScriptBindings"
           AfterTargets="CoreCompile"
-          Condition="'$(CailsBindingsOutputDir)' != '' and '@(CailsBindingFile)' != ''">
+          Condition="'$(CailsBindingsOutputDir)' != '' and ('@(CailsBindingFile)' != '' or Exists('@(IntermediateAssembly)'))">
     <CailsEmitTypeScriptBindingsTask OutputDirectory="$(CailsBindingsOutputDir)"
                                      BindingFiles="@(CailsBindingFile)"
+                                     AssemblyPath="@(IntermediateAssembly)"
                                      PruneOrphans="$(CailsPruneOrphanBindings)" />
   </Target>
 </Project>

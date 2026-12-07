@@ -29,3 +29,11 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Release scripts, website, and local secrets
+release-new-version/
+website/
+.env
+.env.*
+!.env.example
+.dev.vars

@@ -29,4 +29,20 @@ public sealed class CailsAppOptions
     /// Gets or sets an optional directory used to store single-instance lock and Unix domain socket files.
     /// </summary>
     public string? SingleInstanceSocketDirectory { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional frontend dev-server URI injected by <c>cails dev</c> via <c>CAILS_DEV_URL</c>.
+    /// </summary>
+    public Uri? DevServerUri { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional file path used to persist and restore main window bounds across <c>cails dev</c> restarts.
+    /// </summary>
+    public string? DevWindowBoundsFile { get; set; }
+
+    /// <summary>
+    /// Resolves the initial WebView URI, preferring <see cref="DevServerUri"/> when running under <c>cails dev</c>.
+    /// </summary>
+    public Uri ResolveInitialUri(Uri? productionFallback = null)
+        => DevServerUri ?? productionFallback ?? new Uri("cails://app/index.html");
 }

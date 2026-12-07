@@ -31,5 +31,21 @@ internal static class CailsOptionsConfigurationReader
         {
             options.QuitOnLastWindowClosed = quitOnLast;
         }
+
+        var devUrlRaw = configuration["DEV_URL"] ?? configuration["Cails:DevUrl"];
+        if (!string.IsNullOrWhiteSpace(devUrlRaw)
+            && (!onlyIfUnset || options.DevServerUri is null)
+            && Uri.TryCreate(devUrlRaw, UriKind.Absolute, out var devUri)
+            && (string.Equals(devUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(devUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        {
+            options.DevServerUri = devUri;
+        }
+
+        var boundsFile = configuration["DEV_BOUNDS_FILE"] ?? configuration["Cails:DevBoundsFile"];
+        if (!string.IsNullOrWhiteSpace(boundsFile) && (!onlyIfUnset || string.IsNullOrWhiteSpace(options.DevWindowBoundsFile)))
+        {
+            options.DevWindowBoundsFile = boundsFile;
+        }
     }
 }

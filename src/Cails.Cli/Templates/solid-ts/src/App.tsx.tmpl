@@ -1,0 +1,38 @@
+import { createSignal, onCleanup, onMount } from "solid-js";
+import { Window } from "@cails/runtime";
+import { GreetService, onCailsEvent, type GreetedEvent } from "./bindings";
+
+export function App() {
+  const [name, setName] = createSignal("Cails");
+  const [greeting, setGreeting] = createSignal("Ready.");
+  const [lastEvent, setLastEvent] = createSignal<GreetedEvent | null>(null);
+
+  onMount(() => {
+    const off = onCailsEvent("greet:updated", (ev) => setLastEvent(ev));
+    onCleanup(off);
+  });
+
+  async function handleGreet() {
+    const reply = await GreetService.greetAsync(name());
+    setGreeting(`${reply.message} (#${reply.totalGreetings})`);
+  }
+
+  return (
+    <main>
+      <h1>{{ProjectName}}</h1>
+      <p class="meta">SolidJS + Cails binary gRPC &amp; Mediator</p>
+      <div class="row">
+        <input value={name()} onInput={(e) => setName(e.currentTarget.value)} placeholder="Enter your name" />
+        <button type="button" onClick={() => void handleGreet()}>Greet</button>
+      </div>
+      <p>{greeting()}</p>
+      <p class="meta">
+        {lastEvent() ? `Events received: ${lastEvent()!.totalGreetings} (${lastEvent()!.message})` : "Events received: 0"}
+      </p>
+      <div class="row">
+        <button type="button" onClick={() => void Window.setTitle(`{{ProjectName}} — ${name() || "World"}`)}>Set Title</button>
+        <button type="button" onClick={() => void Window.minimize()}>Minimize</button>
+      </div>
+    </main>
+  );
+}

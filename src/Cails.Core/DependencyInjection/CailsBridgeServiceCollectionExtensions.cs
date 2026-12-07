@@ -38,6 +38,7 @@ public static class CailsBridgeServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(assetProvider);
 
         var securityOptions = new CailsSecurityOptions();
+        ApplyDevEnvironmentOverrides(securityOptions);
         configureSecurity?.Invoke(securityOptions);
 
         var assetOptions = new AssetPipelineOptions { IsDevelopment = securityOptions.IsDevelopment };
@@ -73,5 +74,41 @@ public static class CailsBridgeServiceCollectionExtensions
         services.AddSingleton<INavigationPolicy, NavigationPolicy>();
         services.AddSingleton<IBridgeHost, BridgeHost>();
         return services;
+    }
+
+    private static void ApplyDevEnvironmentOverrides(CailsSecurityOptions options)
+    {
+        var devUrlRaw = Environment.GetEnvironmentVariable("CAILS_DEV_URL");
+        if (string.IsNullOrWhiteSpace(devUrlRaw)
+            || !Uri.TryCreate(devUrlRaw, UriKind.Absolute, out var devUri)
+            || (!string.Equals(devUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(devUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        options.IsDevelopment = true;
+        options.EnableDevTools = true;
+        options.IncludeExceptionDetails = true;
+
+        var normalized = BridgeSecurityGuard.NormalizeOrigin(devUri);
+        if (!string.IsNullOrEmpty(normalized))
+        {
+            options.AllowedMessageOrigins.Add(normalized);
+            options.AllowedNavigationOrigins.Add(normalized);
+        }
+
+        if (string.Equals(devUri.Host, "127.0.0.1", StringComparison.Ordinal))
+        {
+            var alt = $"{devUri.Scheme.ToLowerInvariant()}://localhost:{devUri.Port}";
+            options.AllowedMessageOrigins.Add(alt);
+            options.AllowedNavigationOrigins.Add(alt);
+        }
+        else if (string.Equals(devUri.Host, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            var alt = $"{devUri.Scheme.ToLowerInvariant()}://127.0.0.1:{devUri.Port}";
+            options.AllowedMessageOrigins.Add(alt);
+            options.AllowedNavigationOrigins.Add(alt);
+        }
     }
 }

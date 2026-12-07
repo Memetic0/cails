@@ -1,0 +1,49 @@
+using Cails.Assets.Providers;
+using Cails.Assets.Providers.Types;
+using Cails.Core.Bridge.Hosting;
+using Cails.Core.DependencyInjection;
+using Cails.Core.Hosting;
+using Cails.Core.Mediator;
+using Cails.Platform.Mock.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using {{ProjectName}}.Contracts;
+using {{ProjectName}}.Services;
+using Xunit;
+
+namespace {{ProjectName}}.Tests;
+
+public sealed class GreetServiceTests
+{
+    [Fact]
+    public async Task GreetAsyncReturnsGreetingAndPublishesMediatorNotification()
+    {
+        var capture = new CaptureGreetedHandler();
+        var builder = CailsApp.CreateBuilder();
+        builder.UsePlatform(new MockPlatformHost());
+        builder.Services.AddCailsBridge(new InMemoryAssetProvider(Array.Empty<KeyValuePair<string, AssetEntry>>()));
+        builder.Services.AddScoped<GreetService>();
+        builder.Services.AddSingleton<INotificationHandler<GreetedEvent>>(capture);
+        await using var app = builder.Build();
+        _ = app.Services.GetRequiredService<IBridgeHost>();
+
+        using var scope = app.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<GreetService>();
+        var reply = await service.GreetAsync("Cails");
+
+        Assert.Contains("Hello, Cails!", reply.Message, StringComparison.Ordinal);
+        Assert.Equal(1, reply.TotalGreetings);
+        Assert.NotNull(capture.LastEvent);
+        Assert.Equal(reply.Message, capture.LastEvent.Message);
+    }
+
+    private sealed class CaptureGreetedHandler : INotificationHandler<GreetedEvent>
+    {
+        public GreetedEvent? LastEvent { get; private set; }
+
+        public ValueTask HandleAsync(GreetedEvent notification, CancellationToken ct)
+        {
+            LastEvent = notification;
+            return ValueTask.CompletedTask;
+        }
+    }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://cails.e2e.one/schemas/cails.v1.json",
+  "name": "{{ProjectName}}",
+  "identifier": "{{ApplicationId}}",
+  "version": "1.0.0",
+  "backend": {
+    "project": "src/{{ProjectName}}/{{ProjectName}}.csproj",
+    "aot": true
+  },
+  "frontend": {
+    "dir": "frontend",
+    "template": "{{TemplateName}}",
+    "packageManager": "{{PackageManager}}",
+    "installCommand": "{{InstallCommand}}",
+    "buildCommand": "{{BuildCommand}}",
+    "devCommand": "{{DevCommand}}",
+    "distDir": "{{DistDir}}",
+    "bindingsOutDir": "{{BindingsOutDir}}"
+  }
+}

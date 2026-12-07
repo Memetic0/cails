@@ -1,0 +1,35 @@
+import { useEffect, useState } from "react";
+import { Window } from "@cails/runtime";
+import { GreetService, onCailsEvent, type GreetedEvent } from "./bindings";
+
+export function App() {
+  const [name, setName] = useState("Cails");
+  const [greeting, setGreeting] = useState("Ready.");
+  const [lastEvent, setLastEvent] = useState<GreetedEvent | null>(null);
+
+  useEffect(() => onCailsEvent("greet:updated", (ev) => setLastEvent(ev)), []);
+
+  async function handleGreet() {
+    const reply = await GreetService.greetAsync(name);
+    setGreeting(`${reply.message} (#${reply.totalGreetings})`);
+  }
+
+  return (
+    <main>
+      <h1>{{ProjectName}}</h1>
+      <p className="meta">React 19 + Cails binary gRPC &amp; Mediator</p>
+      <div className="row">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Enter your name" />
+        <button type="button" onClick={() => void handleGreet()}>Greet</button>
+      </div>
+      <p>{greeting}</p>
+      <p className="meta">
+        {lastEvent ? `Events received: ${lastEvent.totalGreetings} (${lastEvent.message})` : "Events received: 0"}
+      </p>
+      <div className="row">
+        <button type="button" onClick={() => void Window.setTitle(`{{ProjectName}} — ${name || "World"}`)}>Set Title</button>
+        <button type="button" onClick={() => void Window.minimize()}>Minimize</button>
+      </div>
+    </main>
+  );
+}

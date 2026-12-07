@@ -41,6 +41,14 @@
         "resolved": "3.1.4",
         "contentHash": "5mj99LvCqrq3CNi06xYdyIAXOEh+5b33F2nErCzI5zWiDdLHXiPXEWFSUAF8zlIv0ZWqjZNCwHTQeAPYbF3pCg=="
       },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "Transitive",
+        "resolved": "4.14.0",
+        "contentHash": "PC3tuwZYnC+idaPuoC/AZpEdwrtX7qFpmnrfQkgobGIWiYmGi5MCRtl5mx6QrfMGQpK78X2lfIEoZDLg/qnuHg==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "3.11.0"
+        }
+      },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "17.14.1",
@@ -190,7 +198,11 @@
       "cails.cli": {
         "type": "Project",
         "dependencies": {
-          "Cails.Core": "[0.1.0, )"
+          "Cails.Assets": "[0.1.0, )",
+          "Cails.Core": "[0.1.0, )",
+          "Cails.Generators": "[0.1.0, )",
+          "Cails.Sdk": "[0.1.0, )",
+          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )"
         }
       },
       "cails.core": {
@@ -207,6 +219,9 @@
           "Microsoft.Extensions.Logging.Console": "[10.0.15, )"
         }
       },
+      "cails.generators": {
+        "type": "Project"
+      },
       "cails.platform.abstractions": {
         "type": "Project"
       },
@@ -215,6 +230,25 @@
         "dependencies": {
           "Cails.Core": "[0.1.0, )",
           "Cails.Platform.Abstractions": "[0.1.0, )"
+        }
+      },
+      "cails.sdk": {
+        "type": "Project"
+      },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "CentralTransitive",
+        "requested": "[3.11.0, )",
+        "resolved": "3.11.0",
+        "contentHash": "v/EW3UE8/lbEYHoC2Qq7AR/DnmvpgdtAMndfQNmpuIMx/Mto8L5JnuCfdBYtgvalQOtfNCnxFejxuRrryvUTsg=="
+      },
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "CentralTransitive",
+        "requested": "[4.14.0, )",
+        "resolved": "4.14.0",
+        "contentHash": "568a6wcTivauIhbeWcCwfWwIn7UV7MeHEBvFB2uzGIpM2OhJ4eM/FZ8KS0yhPoNxnSpjGzz7x7CIjTxhslojQA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "3.11.0",
+          "Microsoft.CodeAnalysis.Common": "[4.14.0]"
         }
       },
       "Microsoft.Extensions.Configuration": {

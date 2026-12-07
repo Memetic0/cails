@@ -1,0 +1,112 @@
+using System.Text;
+using System.Text.Json;
+using Cails.Assets.Providers;
+using Cails.Assets.Providers.Types;
+using Cails.Core.Bridge.Hosting;
+using Cails.Core.Bridge.Protobuf;
+using Cails.Core.Bridge.Protocol;
+using Cails.Core.Bridge.Protocol.Types;
+using Cails.Core.DependencyInjection;
+using Cails.Core.Hosting;
+using Cails.Platform.Abstractions.Windowing.Types;
+using Cails.Platform.Mock.Hosting;
+using Cails.Platform.Mock.Windowing;
+using Microsoft.Extensions.DependencyInjection;
+
+var isSmokeVerify = args.Contains("--cails-smoke-verify", StringComparer.Ordinal);
+var isHeadlessMock = isSmokeVerify || string.Equals(Environment.GetEnvironmentVariable("CAILS_HEADLESS_MOCK"), "1", StringComparison.Ordinal);
+
+var builder = CailsApp.CreateBuilder(args);
+builder.Options.ApplicationName = "{{ProjectName}}";
+builder.Options.ApplicationId = "{{ApplicationId}}";
+
+var mockHost = new MockPlatformHost();
+builder.UsePlatform(mockHost);
+
+var wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+IAssetProvider assets = Directory.Exists(wwwroot)
+    ? new PhysicalDirectoryAssetProvider(wwwroot)
+    : new InMemoryAssetProvider([
+        new KeyValuePair<string, AssetEntry>(
+            "index.html",
+            new AssetEntry(Encoding.UTF8.GetBytes("<!doctype html><html><body><h1>{{ProjectName}}</h1></body></html>"), "text/html; charset=utf-8", "\"fallback\"", false)),
+    ]);
+
+builder.Services.AddCailsBridge(assets);
+builder.AddGeneratedServices();
+
+await using var app = builder.Build();
+_ = app.Services.GetRequiredService<IBridgeHost>();
+
+if (isSmokeVerify)
+{
+    var win = (MockWindowHandle)await app.Windows.CreateMainAsync(new WindowOptions("{{ProjectName}}", InitialUri: app.Options.ResolveInitialUri()));
+    var reqWriter = new ProtoWriter(32);
+    reqWriter.WriteStringField(1, "Cails");
+    var callWire = GrpcEnvelopeCodec.Serialize(GrpcEnvelopePayload.CreateUnaryCall("smoke-1", "/GreetService/GreetAsync", reqWriter.ToArray()));
+    await win.MockWebView.SimulateJsMessageAsync(callWire, new Uri("cails://app/"));
+
+    var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3);
+    while (win.MockWebView.SentMessagesToJs.Count == 0 && DateTimeOffset.UtcNow < deadline)
+    {
+        await Task.Delay(5);
+    }
+
+    if (win.MockWebView.SentMessagesToJs.Count == 0)
+    {
+        Console.Error.WriteLine("Smoke verification failed: no gRPC reply received.");
+        return 1;
+    }
+
+    Console.WriteLine("{{ProjectName}} smoke verify OK");
+    return 0;
+}
+
+app.OnReady(async ct =>
+{
+    var win = await app.Windows.CreateMainAsync(
+        new WindowOptions("{{ProjectName}}", Width: 1024, Height: 720, InitialUri: app.Options.ResolveInitialUri()),
+        ct: ct);
+
+    var simBounds = Environment.GetEnvironmentVariable("CAILS_DEV_SIMULATE_BOUNDS");
+    if (!string.IsNullOrWhiteSpace(simBounds) && (string.IsNullOrWhiteSpace(app.Options.DevWindowBoundsFile) || !File.Exists(app.Options.DevWindowBoundsFile)))
+    {
+        var p = simBounds.Split(',');
+        if (p.Length == 4 && int.TryParse(p[0], out var sx) && int.TryParse(p[1], out var sy) && int.TryParse(p[2], out var sw) && int.TryParse(p[3], out var sh))
+        {
+            await app.Dispatcher.InvokeAsync(() => win.SetBounds(new WindowBounds(sx, sy, sw, sh)), ct);
+        }
+    }
+
+    var readyFile = Environment.GetEnvironmentVariable("CAILS_DEV_READY_FILE");
+    if (!string.IsNullOrWhiteSpace(readyFile))
+    {
+        var dir = Path.GetDirectoryName(readyFile);
+        if (!string.IsNullOrWhiteSpace(dir)) { Directory.CreateDirectory(dir); }
+        var temp = readyFile + ".tmp";
+        await using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        await using (var writer = new Utf8JsonWriter(fs))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("pid", Environment.ProcessId);
+            writer.WriteNumber("x", win.Bounds.X);
+            writer.WriteNumber("y", win.Bounds.Y);
+            writer.WriteNumber("width", win.Bounds.Width);
+            writer.WriteNumber("height", win.Bounds.Height);
+            writer.WriteString("devUrl", app.Options.DevServerUri?.ToString() ?? string.Empty);
+            writer.WriteEndObject();
+        }
+        File.Move(temp, readyFile, overwrite: true);
+    }
+
+    if (!isHeadlessMock)
+    {
+        app.Quit(0);
+    }
+});
+
+using var shutdownCts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdownCts.Cancel(); app.Quit(0); };
+AppDomain.CurrentDomain.ProcessExit += (_, _) => { shutdownCts.Cancel(); app.Quit(0); };
+
+return await app.RunAsync(shutdownCts.Token);

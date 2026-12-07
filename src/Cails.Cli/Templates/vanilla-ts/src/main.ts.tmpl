@@ -1,0 +1,42 @@
+import "./style.css";
+import { Window } from "@cails/runtime";
+import { GreetService, onCailsEvent } from "./bindings";
+
+const root = document.querySelector<HTMLDivElement>("#app")!;
+root.innerHTML = `
+  <main>
+    <h1>{{ProjectName}}</h1>
+    <p class="meta">Zero-network binary gRPC + Protobuf + Mediator on Cails</p>
+    <div class="row">
+      <input id="name-input" value="Cails" placeholder="Enter your name" />
+      <button id="greet-btn" type="button">Greet</button>
+    </div>
+    <p id="greeting">Ready.</p>
+    <p id="event-log" class="meta">Events received: 0</p>
+    <div class="row">
+      <button id="title-btn" type="button">Set Title</button>
+      <button id="min-btn" type="button">Minimize</button>
+    </div>
+  </main>
+`;
+
+const nameInput = root.querySelector<HTMLInputElement>("#name-input")!;
+const greetingEl = root.querySelector<HTMLParagraphElement>("#greeting")!;
+const eventLogEl = root.querySelector<HTMLParagraphElement>("#event-log")!;
+
+onCailsEvent("greet:updated", (ev) => {
+  eventLogEl.textContent = `Events received: ${ev.totalGreetings} (${ev.message})`;
+});
+
+root.querySelector<HTMLButtonElement>("#greet-btn")!.addEventListener("click", async () => {
+  const reply = await GreetService.greetAsync(nameInput.value);
+  greetingEl.textContent = `${reply.message} (#${reply.totalGreetings})`;
+});
+
+root.querySelector<HTMLButtonElement>("#title-btn")!.addEventListener("click", () => {
+  void Window.setTitle(`{{ProjectName}} — ${nameInput.value || "World"}`);
+});
+
+root.querySelector<HTMLButtonElement>("#min-btn")!.addEventListener("click", () => {
+  void Window.minimize();
+});

@@ -13,6 +13,7 @@ public sealed class WindowManager : IWindowManager
 {
     private readonly IPlatformHost _platform;
     private readonly bool _quitOnLastWindowClosed;
+    private readonly string? _devBoundsFilePath;
     private readonly ConcurrentDictionary<string, IWindowHandle> _windows = new(StringComparer.Ordinal);
     private readonly Lock _stateLock = new();
     private int _nextId;
@@ -21,30 +22,25 @@ public sealed class WindowManager : IWindowManager
     private bool _hasEverCreatedWindow;
     private bool _isShuttingDown;
 
-    internal WindowManager(IPlatformHost platform, bool quitOnLastWindowClosed)
+    internal WindowManager(IPlatformHost platform, bool quitOnLastWindowClosed, string? devBoundsFilePath = null)
     {
         _platform = platform ?? throw new ArgumentNullException(nameof(platform));
         _quitOnLastWindowClosed = quitOnLastWindowClosed;
+        _devBoundsFilePath = devBoundsFilePath;
     }
 
     /// <inheritdoc />
     public IReadOnlyList<IWindowHandle> All => _windows.Values.ToArray();
-
     /// <inheritdoc />
     public int Count => _windows.Count;
-
     /// <inheritdoc />
     public IWindowHandle? Main { get { lock (_stateLock) { return _main; } } }
-
     /// <inheritdoc />
     public IWindowHandle? Focused { get { lock (_stateLock) { return _focused; } } }
-
     /// <inheritdoc />
     public bool KeepAlive { get; set; }
-
     /// <inheritdoc />
     public event EventHandler<IWindowHandle>? WindowCreated;
-
     /// <inheritdoc />
     public event EventHandler<IWindowHandle>? WindowClosed;
 
@@ -70,12 +66,16 @@ public sealed class WindowManager : IWindowManager
         options.Validate();
 
         var id = string.IsNullOrWhiteSpace(windowId) ? $"w{Interlocked.Increment(ref _nextId)}" : windowId;
-        if (_windows.ContainsKey(id))
+        if (_windows.ContainsKey(id)) { throw new InvalidOperationException($"A window with identifier '{id}' already exists."); }
+
+        WindowBounds? restoredBounds = null;
+        if (Main is null && DevWindowBoundsStore.TryLoad(_devBoundsFilePath, out var saved))
         {
-            throw new InvalidOperationException($"A window with identifier '{id}' already exists.");
+            restoredBounds = saved;
+            options = options with { X = saved.X, Y = saved.Y, Width = saved.Width, Height = saved.Height };
         }
 
-        var handle = await _platform.Dispatcher.InvokeAsync(() =>
+        return await _platform.Dispatcher.InvokeAsync(() =>
         {
             var created = _platform.CreateWindow(id, options);
             if (!_windows.TryAdd(id, created))
@@ -83,6 +83,8 @@ public sealed class WindowManager : IWindowManager
                 created.Close();
                 throw new InvalidOperationException($"A window with identifier '{id}' already exists.");
             }
+
+            if (restoredBounds is { } target && created.Bounds != target) { created.SetBounds(target); }
 
             lock (_stateLock)
             {
@@ -92,13 +94,14 @@ public sealed class WindowManager : IWindowManager
             }
 
             created.FocusChanged += (_, e) => OnWindowFocusChanged(created, e.IsFocused);
+            created.Moved += (_, e) => PersistMainBoundsIfTracked(created, e.Bounds);
+            created.Resized += (_, e) => PersistMainBoundsIfTracked(created, e.Bounds);
+            created.Closing += (_, _) => PersistMainBoundsIfTracked(created, created.Bounds);
             created.Closed += (_, _) => OnWindowClosed(created);
 
             WindowCreated?.Invoke(this, created);
             return created;
         }, ct).ConfigureAwait(false);
-
-        return handle;
     }
 
     /// <inheritdoc />
@@ -112,10 +115,23 @@ public sealed class WindowManager : IWindowManager
 
     internal async ValueTask CloseAllAsync(CancellationToken ct = default)
     {
+        if (Main is { } mainWindow)
+        {
+            DevWindowBoundsStore.Save(_devBoundsFilePath, mainWindow.Bounds);
+        }
+
         lock (_stateLock) { _isShuttingDown = true; }
         foreach (var window in All)
         {
             await _platform.Dispatcher.InvokeAsync(window.Close, ct).ConfigureAwait(false);
+        }
+    }
+
+    private void PersistMainBoundsIfTracked(IWindowHandle window, WindowBounds bounds)
+    {
+        if (ReferenceEquals(Main, window))
+        {
+            DevWindowBoundsStore.Save(_devBoundsFilePath, bounds);
         }
     }
 

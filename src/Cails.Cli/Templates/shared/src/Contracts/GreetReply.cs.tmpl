@@ -1,0 +1,9 @@
+using Cails.Core.Attributes;
+
+namespace {{ProjectName}}.Contracts;
+
+/// <summary>Structured greeting payload returned by <c>GreetService</c>.</summary>
+public sealed record GreetReply(
+    [property: CailsField(1)] string Message,
+    [property: CailsField(2)] string TimestampUtc,
+    [property: CailsField(3)] int TotalGreetings);

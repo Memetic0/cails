@@ -1,16 +1,31 @@
 {
   "name": "@cails/runtime",
-  "version": "0.1.0",
-  "description": "In-memory C# <-> JS bridge runtime for Cails desktop applications",
+  "version": "0.2.0",
+  "description": "In-memory binary gRPC + Protobuf + Mediator bridge runtime for Cails desktop applications",
+  "homepage": "https://cails.e2e.one",
+  "license": "MIT",
   "type": "module",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "bundle",
+    "src",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
-    "build:bootstrap": "bun build src/bootstrap.ts --minify --target=browser --format=iife --outfile=bundle/cails-runtime.iife.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build:bootstrap": "bun build src/bootstrap.ts --minify --target=browser --format=iife --outfile=bundle/cails-runtime.iife.js && bun build src/index.ts --target=browser --format=esm --outfile=dist/index.js",
+    "build:dist": "bun build src/index.ts --target=browser --format=esm --outfile=dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --ignoreConfig --noEmit --strict --skipLibCheck --target ES2022 --lib ES2022,DOM dist/index.d.ts",
     "test": "bun test"
   }
 }

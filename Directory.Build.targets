@@ -6,4 +6,19 @@
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
   </PropertyGroup>
+
+  <!-- Ensure NativeAOT and ILLink packs are at least 10.0.14 to remediate GHSA-p3jp-9v83-76w9 on .NET 10.0.400/10.0.401 SDKs without downgrading newer SDKs -->
+  <Target Name="CailsEnsureMinimumNativeAotPackVersions" BeforeTargets="ProcessFrameworkReferences">
+    <ItemGroup>
+      <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler"
+                           Condition="'%(TargetFramework)' == 'net10.0' and '%(ILCompilerPackVersion)' != '' and $([MSBuild]::VersionLessThan('%(ILCompilerPackVersion)', '10.0.14'))"
+                           ILCompilerPackVersion="10.0.14" />
+      <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks"
+                       Condition="'%(TargetFramework)' == 'net10.0' and '%(ILLinkPackVersion)' != '' and $([MSBuild]::VersionLessThan('%(ILLinkPackVersion)', '10.0.14'))"
+                       ILLinkPackVersion="10.0.14" />
+      <KnownRuntimePack Update="Microsoft.NETCore.App"
+                        Condition="'%(TargetFramework)' == 'net10.0' and '%(RuntimePackLabels)' == 'NativeAOT' and '%(LatestRuntimeFrameworkVersion)' != '' and $([MSBuild]::VersionLessThan('%(LatestRuntimeFrameworkVersion)', '10.0.14'))"
+                        LatestRuntimeFrameworkVersion="10.0.14" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -21,6 +21,9 @@ public sealed class CailsEmitTypeScriptBindingsTask : ITask
     /// <summary>Gets or sets generated binding items with <c>RelativePath</c> and <c>Content</c> metadata.</summary>
     public ITaskItem[]? BindingFiles { get; set; }
 
+    /// <summary>Gets or sets an optional compiled assembly path containing <c>Cails.Binding:*</c> assembly metadata.</summary>
+    public string? AssemblyPath { get; set; }
+
     /// <summary>Gets or sets whether stale <c>.ts</c> files in <see cref="OutputDirectory"/> should be deleted.</summary>
     public bool PruneOrphans { get; set; } = true;
 
@@ -39,6 +42,14 @@ public sealed class CailsEmitTypeScriptBindingsTask : ITask
                 var rel = item.GetMetadata("RelativePath");
                 if (string.IsNullOrWhiteSpace(rel)) { rel = item.ItemSpec; }
                 var content = item.GetMetadata("Content");
+                map[rel] = content;
+            }
+        }
+
+        if (map.Count == 0 && !string.IsNullOrWhiteSpace(AssemblyPath) && File.Exists(AssemblyPath))
+        {
+            foreach (var (rel, content) in AssemblyBindingsExtractor.Extract(AssemblyPath))
+            {
                 map[rel] = content;
             }
         }

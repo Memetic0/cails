@@ -29,15 +29,14 @@ public sealed class GeneratedBindingsRoundTripTests(ITestOutputHelper output)
             TypeScriptAtomicWriter.WriteAll(bindingsDir, CailsGeneratedBindingsManifest.Files, pruneOrphans: true);
 
             var repoRoot = RoslynTestHost.FindRepoRoot();
-            var runtimeEntry = Path.Combine(repoRoot, "packages", "@cails", "runtime", "src", "index.ts").Replace('\\', '/');
 
             // Link @cails/runtime into tempDir/node_modules/@cails/runtime so Bun resolves bare "@cails/runtime" imports natively.
             var nmScope = Path.Combine(tempDir, "node_modules", "@cails");
             Directory.CreateDirectory(nmScope);
             Directory.CreateSymbolicLink(Path.Combine(nmScope, "runtime"), Path.Combine(repoRoot, "packages", "@cails", "runtime"));
 
-            File.WriteAllText(Path.Combine(tempDir, "runner.ts"), $$"""
-                import { CailsRuntimeClient, CailsError } from "{{runtimeEntry}}";
+            File.WriteAllText(Path.Combine(tempDir, "runner.ts"), """
+                import { CailsRuntimeClient, CailsError } from "@cails/runtime";
                 import { RoundTripService, isKnownCailsError, emitCailsEvent, TaskPriority, LifecycleTag } from "./bindings";
 
                 const listeners = new Set<(json: string) => void>();

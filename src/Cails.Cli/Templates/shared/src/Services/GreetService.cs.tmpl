@@ -1,0 +1,25 @@
+using Cails.Core.Attributes;
+using Cails.Core.Mediator;
+using {{ProjectName}}.Contracts;
+
+namespace {{ProjectName}}.Services;
+
+/// <summary>Starter Cails binary gRPC service demonstrating typed bindings and Mediator notifications.</summary>
+[CailsService]
+public sealed class GreetService(IMediator mediator)
+{
+    private int _count;
+
+    /// <summary>Greets <paramref name="name"/> and publishes a <c>greet:updated</c> Mediator notification.</summary>
+    /// <param name="name">Person or workspace name to greet.</param>
+    public async Task<GreetReply> GreetAsync(string name = "World", CancellationToken ct = default)
+    {
+        var safeName = string.IsNullOrWhiteSpace(name) ? "World" : name.Trim();
+        var total = Interlocked.Increment(ref _count);
+        var message = $"Hello, {safeName}! Welcome to {{ProjectName}} on Cails.";
+        var reply = new GreetReply(message, DateTimeOffset.UtcNow.ToString("O"), total);
+
+        await mediator.PublishAsync(new GreetedEvent(message, total), ct: ct).ConfigureAwait(false);
+        return reply;
+    }
+}

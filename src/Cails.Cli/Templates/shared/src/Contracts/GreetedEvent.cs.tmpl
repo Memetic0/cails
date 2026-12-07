@@ -1,0 +1,10 @@
+using Cails.Core.Attributes;
+using Cails.Core.Mediator.Types;
+
+namespace {{ProjectName}}.Contracts;
+
+/// <summary>Mediator notification broadcast whenever a greeting is generated.</summary>
+[CailsEvent("greet:updated")]
+public sealed record GreetedEvent(
+    [property: CailsField(1)] string Message,
+    [property: CailsField(2)] int TotalGreetings) : INotification;

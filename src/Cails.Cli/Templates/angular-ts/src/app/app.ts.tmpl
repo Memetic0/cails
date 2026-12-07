@@ -1,0 +1,63 @@
+import { Component, DestroyRef, inject, signal } from "@angular/core";
+import { Window } from "@cails/runtime";
+import { GreetService, onCailsEvent, type GreetedEvent } from "../bindings";
+
+@Component({
+  selector: "app-root",
+  standalone: true,
+  template: `
+    <main>
+      <h1>{{ProjectName}}</h1>
+      <p class="meta">Angular v22 (Zoneless Signals) + Cails binary gRPC &amp; Mediator</p>
+      <div class="row">
+        <input
+          [value]="name()"
+          (input)="onNameInput($event)"
+          placeholder="Enter your name"
+        />
+        <button type="button" (click)="greet()">Greet</button>
+      </div>
+      <p>{{ greeting() }}</p>
+      <p class="meta">
+        @if (lastEvent(); as ev) {
+          Events received: {{ ev.totalGreetings }} ({{ ev.message }})
+        } @else {
+          Events received: 0
+        }
+      </p>
+      <div class="row">
+        <button type="button" (click)="updateTitle()">Set Title</button>
+        <button type="button" (click)="minimizeWindow()">Minimize</button>
+      </div>
+    </main>
+  `,
+})
+export class App {
+  protected readonly name = signal("Cails");
+  protected readonly greeting = signal("Ready.");
+  protected readonly lastEvent = signal<GreetedEvent | null>(null);
+
+  constructor() {
+    const destroyRef = inject(DestroyRef);
+    const off = onCailsEvent("greet:updated", (ev) => this.lastEvent.set(ev));
+    destroyRef.onDestroy(off);
+  }
+
+  protected onNameInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.name.set(input.value);
+  }
+
+  protected async greet(): Promise<void> {
+    const reply = await GreetService.greetAsync(this.name());
+    this.greeting.set(`${reply.message} (#${reply.totalGreetings})`);
+  }
+
+  protected updateTitle(): void {
+    void Window.setTitle(`{{ProjectName}} — ${this.name() || "World"}`);
+  }
+
+  protected minimizeWindow(): void {
+    void Window.minimize();
+  }
+}
