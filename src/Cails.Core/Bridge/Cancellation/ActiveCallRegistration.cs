@@ -5,11 +5,11 @@ namespace Cails.Core.Bridge.Cancellation;
 /// </summary>
 public sealed class ActiveCallRegistration : IDisposable
 {
-    private readonly Action<string> _onComplete;
+    private readonly Action _onComplete;
     private readonly CancellationTokenSource _cts;
     private int _disposed;
 
-    internal ActiveCallRegistration(string callId, string windowId, CancellationTokenSource cts, Action<string> onComplete)
+    internal ActiveCallRegistration(string callId, string windowId, CancellationTokenSource cts, Action onComplete)
     {
         CallId = callId;
         WindowId = windowId;
@@ -40,7 +40,7 @@ public sealed class ActiveCallRegistration : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            _onComplete(CallId);
+            _onComplete();
             _cts.Dispose();
         }
     }

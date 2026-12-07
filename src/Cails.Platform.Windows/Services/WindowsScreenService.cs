@@ -60,30 +60,31 @@ public sealed class WindowsScreenService : IScreenService
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static unsafe int OnMonitorEnum(nint hMonitor, nint hdc, Win32Rect* rect, nint data)
     {
-        if (GCHandle.FromIntPtr(data).Target is not List<ScreenInfo> list)
+        try
+        {
+            if (GCHandle.FromIntPtr(data).Target is not List<ScreenInfo> list) { return 0; }
+
+            var info = new Win32MonitorInfo { CbSize = (uint)Marshal.SizeOf<Win32MonitorInfo>() };
+            if (!Win32MonitorInterop.GetMonitorInfoW(hMonitor, &info)) { return 1; }
+
+            var scale = Win32MonitorInterop.GetDpiForMonitor(hMonitor, 0, out var dpiX, out _) == 0
+                ? DpiScaleCalculator.ToScaleFactor(dpiX)
+                : 1.0;
+
+            var bounds = ToBounds(info.RcMonitor);
+            var work = ToBounds(info.RcWork);
+            list.Add(new ScreenInfo(
+                string.Create(CultureInfo.InvariantCulture, $"windows-monitor-{list.Count}"),
+                bounds,
+                work,
+                scale,
+                (info.DwFlags & Win32MonitorInterop.MonitorInfoPrimary) != 0));
+            return 1;
+        }
+        catch
         {
             return 0;
         }
-
-        var info = new Win32MonitorInfo { CbSize = (uint)Marshal.SizeOf<Win32MonitorInfo>() };
-        if (!Win32MonitorInterop.GetMonitorInfoW(hMonitor, &info))
-        {
-            return 1;
-        }
-
-        var scale = Win32MonitorInterop.GetDpiForMonitor(hMonitor, 0, out var dpiX, out _) == 0
-            ? DpiScaleCalculator.ToScaleFactor(dpiX)
-            : 1.0;
-
-        var bounds = ToBounds(info.RcMonitor);
-        var work = ToBounds(info.RcWork);
-        list.Add(new ScreenInfo(
-            string.Create(CultureInfo.InvariantCulture, $"windows-monitor-{list.Count}"),
-            bounds,
-            work,
-            scale,
-            (info.DwFlags & Win32MonitorInterop.MonitorInfoPrimary) != 0));
-        return 1;
     }
 
     private static WindowBounds ToBounds(Win32Rect r)

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Cails.Core.Security.Types;
 using Cails.Platform.Abstractions.Hosting;
 using Cails.Platform.Abstractions.Windowing;
 using Cails.Platform.Abstractions.Windowing.Types;
@@ -14,6 +15,7 @@ public sealed class WindowManager : IWindowManager
     private readonly IPlatformHost _platform;
     private readonly bool _quitOnLastWindowClosed;
     private readonly string? _devBoundsFilePath;
+    private readonly CailsSecurityOptions? _securityOptions;
     private readonly ConcurrentDictionary<string, IWindowHandle> _windows = new(StringComparer.Ordinal);
     private readonly Lock _stateLock = new();
     private int _nextId;
@@ -22,11 +24,16 @@ public sealed class WindowManager : IWindowManager
     private bool _hasEverCreatedWindow;
     private bool _isShuttingDown;
 
-    internal WindowManager(IPlatformHost platform, bool quitOnLastWindowClosed, string? devBoundsFilePath = null)
+    internal WindowManager(
+        IPlatformHost platform,
+        bool quitOnLastWindowClosed,
+        string? devBoundsFilePath = null,
+        CailsSecurityOptions? securityOptions = null)
     {
         _platform = platform ?? throw new ArgumentNullException(nameof(platform));
         _quitOnLastWindowClosed = quitOnLastWindowClosed;
         _devBoundsFilePath = devBoundsFilePath;
+        _securityOptions = securityOptions;
     }
 
     /// <inheritdoc />
@@ -64,6 +71,7 @@ public sealed class WindowManager : IWindowManager
     {
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
+        if (_securityOptions is not null) { options = options with { EnableDevTools = _securityOptions.EnableDevTools }; }
 
         var id = string.IsNullOrWhiteSpace(windowId) ? $"w{Interlocked.Increment(ref _nextId)}" : windowId;
         if (_windows.ContainsKey(id)) { throw new InvalidOperationException($"A window with identifier '{id}' already exists."); }

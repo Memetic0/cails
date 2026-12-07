@@ -80,9 +80,12 @@ public sealed class AssetPipeline : IAssetPipeline
         {
             ["ETag"] = etag,
             ["Accept-Ranges"] = "bytes",
+            ["X-Content-Type-Options"] = "nosniff",
         };
 
-        if (contentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
+        if (contentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase)
+            || contentType.StartsWith("application/xhtml+xml", StringComparison.OrdinalIgnoreCase)
+            || contentType.StartsWith("image/svg+xml", StringComparison.OrdinalIgnoreCase))
         {
             headers["Content-Security-Policy"] = _options.GetEffectiveContentSecurityPolicy();
         }

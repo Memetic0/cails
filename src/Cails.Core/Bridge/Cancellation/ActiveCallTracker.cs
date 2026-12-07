@@ -7,7 +7,7 @@ namespace Cails.Core.Bridge.Cancellation;
 /// </summary>
 public sealed class ActiveCallTracker : IActiveCallTracker
 {
-    private readonly ConcurrentDictionary<string, ActiveCallRegistration> _active = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(string WindowId, string CallId), ActiveCallRegistration> _active = new();
 
     /// <inheritdoc />
     public int ActiveCount => _active.Count;
@@ -22,20 +22,26 @@ public sealed class ActiveCallTracker : IActiveCallTracker
             ? CancellationTokenSource.CreateLinkedTokenSource(hostToken)
             : new CancellationTokenSource();
 
-        var registration = new ActiveCallRegistration(callId, windowId, cts, id => _active.TryRemove(id, out _));
-        if (!_active.TryAdd(callId, registration))
+        var key = (windowId, callId);
+        var registration = new ActiveCallRegistration(callId, windowId, cts, () => _active.TryRemove(key, out _));
+        if (!_active.TryAdd(key, registration))
         {
             cts.Dispose();
-            throw new InvalidOperationException($"Duplicate active call identifier '{callId}'.");
+            throw new InvalidOperationException($"Duplicate active call identifier '{callId}' for window '{windowId}'.");
         }
 
         return registration;
     }
 
     /// <inheritdoc />
-    public bool TryCancel(string callId)
+    public bool TryCancel(string windowId, string callId)
     {
-        if (_active.TryGetValue(callId, out var entry))
+        if (string.IsNullOrWhiteSpace(windowId) || string.IsNullOrWhiteSpace(callId))
+        {
+            return false;
+        }
+
+        if (_active.TryGetValue((windowId, callId), out var entry))
         {
             entry.Cancel();
             return true;
@@ -48,9 +54,9 @@ public sealed class ActiveCallTracker : IActiveCallTracker
     public int CancelWindowCalls(string windowId)
     {
         var cancelled = 0;
-        foreach (var (_, entry) in _active)
+        foreach (var (key, entry) in _active)
         {
-            if (string.Equals(entry.WindowId, windowId, StringComparison.Ordinal))
+            if (string.Equals(key.WindowId, windowId, StringComparison.Ordinal))
             {
                 entry.Cancel();
                 cancelled++;

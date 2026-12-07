@@ -8,6 +8,7 @@ namespace Cails.Generators.Analysis;
 internal sealed class DtoGraphCollector
 {
     private readonly HashSet<string> _visited = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _invalid = new(StringComparer.Ordinal);
     private readonly List<DtoTypeModel> _models = new();
     private readonly SortedSet<string> _extraStjTypes = new(StringComparer.Ordinal);
 
@@ -22,19 +23,11 @@ internal sealed class DtoGraphCollector
 
         if (!_visited.Add(key))
         {
-            return tsName;
+            return _invalid.Contains(key) ? null : tsName;
         }
 
-        if (definition.TypeKind == TypeKind.Enum)
-        {
-            CollectEnum(definition, key, tsName);
-            return tsName;
-        }
-
-        if (definition.TypeKind is not (TypeKind.Class or TypeKind.Struct or TypeKind.Interface))
-        {
-            return null;
-        }
+        if (definition.TypeKind == TypeKind.Enum) { CollectEnum(definition, key, tsName); return tsName; }
+        if (definition.TypeKind is not (TypeKind.Class or TypeKind.Struct or TypeKind.Interface)) { _invalid.Add(key); return null; }
 
         var polymorphicAttr = definition.GetAttributes().FirstOrDefault(a =>
             string.Equals(a.AttributeClass?.ToDisplayString(), WellKnownMetadataNames.JsonPolymorphicAttribute, StringComparison.Ordinal));
@@ -47,7 +40,7 @@ internal sealed class DtoGraphCollector
             return tsName;
         }
 
-        CollectObject(definition, key, tsName, discriminatorProp: null, discriminatorTag: null);
+        if (!CollectObject(definition, key, tsName, discriminatorProp: null, discriminatorTag: null)) { _invalid.Add(key); return null; }
         return tsName;
     }
 
@@ -121,15 +114,12 @@ internal sealed class DtoGraphCollector
             XmlDocExtractor.ExtractSummary(baseSym)));
     }
 
-    private void CollectObject(INamedTypeSymbol typeSym, string key, string tsName, string? discriminatorProp, string? discriminatorTag)
+    private bool CollectObject(INamedTypeSymbol typeSym, string key, string tsName, string? discriminatorProp, string? discriminatorTag)
     {
         var optionalCtorParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var ctor in typeSym.InstanceConstructors)
         {
-            foreach (var p in ctor.Parameters)
-            {
-                if (p.HasExplicitDefaultValue) { optionalCtorParams.Add(p.Name); }
-            }
+            foreach (var p in ctor.Parameters) { if (p.HasExplicitDefaultValue) { optionalCtorParams.Add(p.Name); } }
         }
 
         var props = new List<DtoPropertyModel>();
@@ -144,11 +134,10 @@ internal sealed class DtoGraphCollector
 
                 var int64Str = HasAttribute(prop, WellKnownMetadataNames.CailsInt64AsStringAttribute);
                 var mapped = TypeMapper.MapType(prop.Type, int64Str, allowTypeParameters: true, this);
-                if (mapped is null) { continue; }
+                if (mapped is null) { return false; }
 
                 var jsonName = GetJsonPropertyName(prop) ?? NamingConventions.ToCamelCase(prop.Name);
-                var isOptional = optionalCtorParams.Contains(prop.Name);
-                props.Add(new DtoPropertyModel(prop.Name, jsonName, mapped, isOptional, XmlDocExtractor.ExtractSummary(prop)));
+                props.Add(new DtoPropertyModel(prop.Name, jsonName, mapped, optionalCtorParams.Contains(prop.Name), XmlDocExtractor.ExtractSummary(prop)));
             }
         }
 
@@ -158,6 +147,7 @@ internal sealed class DtoGraphCollector
             new EquatableArray<DtoPropertyModel>(props.ToArray()), EquatableArray<EnumMemberModel>.Empty,
             discriminatorProp, discriminatorTag, EquatableArray<PolymorphicVariantModel>.Empty,
             XmlDocExtractor.ExtractSummary(typeSym)));
+        return true;
     }
 
     private static bool HasAttribute(ISymbol symbol, string metadataName)

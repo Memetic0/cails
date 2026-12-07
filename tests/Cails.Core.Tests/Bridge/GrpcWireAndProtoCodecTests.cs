@@ -1,6 +1,13 @@
+using Cails.Core.Bridge.Hosting;
 using Cails.Core.Bridge.Protobuf;
 using Cails.Core.Bridge.Protocol;
 using Cails.Core.Bridge.Protocol.Types;
+using Cails.Core.DependencyInjection;
+using Cails.Core.Hosting;
+using Cails.Platform.Abstractions.Windowing.Types;
+using Cails.Platform.Mock.Hosting;
+using Cails.Platform.Mock.Windowing;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Cails.Core.Tests.Bridge;
@@ -117,5 +124,56 @@ public sealed class GrpcWireAndProtoCodecTests
         Assert.Throws<FormatException>(() => GrpcEnvelopeCodec.Deserialize(raw));
         Assert.Throws<FormatException>(() => GrpcFrameCodec.UnpackFrame(new byte[] { 0x00, 0x00, 0x00 }));
         Assert.Throws<FormatException>(() => GrpcFrameCodec.UnpackFrame(new byte[] { 0x00, 0x00, 0x00, 0x00, 0x09, 0x01 }));
+    }
+
+    [Fact]
+    public void ProtoReaderRejectsInt32OverflowLengthAndExcessiveNestingDepth()
+    {
+        // Field 1 (wire type 2 = 0x0A) followed by varint int.MaxValue (0xFF 0xFF 0xFF 0xFF 0x07)
+        // at _offset >= 1 previously overflowed signed _offset + count to a negative int.
+        byte[] overflowPayload = [0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0x07];
+        Assert.Throws<FormatException>(() =>
+        {
+            var r = new ProtoReader(overflowPayload);
+            Assert.True(r.TryReadTag(out var field, out _));
+            Assert.Equal(1, field);
+            _ = r.ReadLengthDelimitedSpan();
+        });
+
+        // Build 66 nested submessages (exceeding DefaultMaxDepth = 64).
+        byte[] nested = [0x08, 0x01];
+        for (var i = 0; i < 66; i++)
+        {
+            var w = new ProtoWriter(nested.Length + 8);
+            w.WriteBytesField(1, nested);
+            nested = w.ToArray();
+        }
+
+        Assert.Throws<FormatException>(() => WalkDepth(new ProtoReader(nested)));
+    }
+
+    [Fact]
+    public async Task GrpcEnvelopeCodecDeserializeBoundedRejectsOversizedFramesAndBridgeHostSurvivesMalformedFrames()
+    {
+        var bigPayload = new byte[4096];
+        var wire = GrpcEnvelopeCodec.Serialize(GrpcEnvelopePayload.CreateUnaryCall("c:1", "/Test/Big", bigPayload));
+        Assert.Throws<FormatException>(() => GrpcEnvelopeCodec.DeserializeBounded(wire, maxFrameBytes: 512));
+
+        var builder = CailsApp.CreateBuilder();
+        builder.UsePlatform(new MockPlatformHost());
+        builder.Services.AddCailsBridge();
+        await using var app = builder.Build();
+        _ = app.Services.GetRequiredService<IBridgeHost>();
+
+        var win = (MockWindowHandle)await app.Windows.CreateMainAsync(new WindowOptions("OverflowTest", InitialUri: new Uri("cails://app/")));
+        // Raw gp1 frame wrapping the int.MaxValue length overflow bytes — must be swallowed cleanly without throwing.
+        var malicious = "gp1:" + Convert.ToBase64String([0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0x07]);
+        await win.MockWebView.SimulateJsMessageAsync(malicious, new Uri("cails://app/"));
+    }
+
+    private static void WalkDepth(ProtoReader reader)
+    {
+        if (!reader.TryReadTag(out _, out _)) { return; }
+        WalkDepth(reader.ReadSubReader());
     }
 }

@@ -20,7 +20,10 @@ internal static unsafe partial class LinuxGtkInterop
 
     [LibraryImport(Lib, EntryPoint = "cails_gtk_post_idle")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-    internal static partial void PostIdle(delegate* unmanaged[Cdecl]<nint, void> callback, nint userData);
+    internal static partial void PostIdle(
+        delegate* unmanaged[Cdecl]<nint, void> callback,
+        delegate* unmanaged[Cdecl]<nint, void> destroyCallback,
+        nint userData);
 
     [LibraryImport(Lib, EntryPoint = "cails_gtk_is_dark_theme")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]

@@ -9,16 +9,18 @@ namespace Cails.Generators.Analysis;
 internal static class MethodSignatureExtractor
 {
     public static MethodModel? Extract(
+        Compilation? compilation,
         IMethodSymbol method,
         string serviceName,
         string exposedName,
         DtoGraphCollector collector,
         StjDescriptorCollector stjCollector,
-        List<DiagnosticReportInfo> diagnostics)
+        List<DiagnosticReportInfo> diagnostics,
+        CancellationToken ct)
     {
         if (method.IsGenericMethod)
         {
-            diagnostics.Add(DiagnosticReportInfo.FromLocation("CAILS001", method.Locations.FirstOrDefault(), method.Name, serviceName, exposedName));
+            DiagnosticReportInfo.TryAdd(diagnostics, compilation, "CAILS001", method.Locations.FirstOrDefault(), [method.Name, serviceName, exposedName], ct);
             return null;
         }
 
@@ -31,7 +33,7 @@ internal static class MethodSignatureExtractor
             mappedReturn = TypeMapper.MapType(unwrappedReturn, retInt64Str, allowTypeParameters: false, collector);
             if (mappedReturn is null)
             {
-                diagnostics.Add(DiagnosticReportInfo.FromLocation("CAILS001", method.Locations.FirstOrDefault(), unwrappedReturn.ToDisplayString(), serviceName, exposedName));
+                DiagnosticReportInfo.TryAdd(diagnostics, compilation, "CAILS001", method.Locations.FirstOrDefault(), [unwrappedReturn.ToDisplayString(), serviceName, exposedName], ct);
                 return null;
             }
 
@@ -63,7 +65,7 @@ internal static class MethodSignatureExtractor
 
             if (ctParamSeen is not null)
             {
-                diagnostics.Add(DiagnosticReportInfo.FromLocation("CAILS004", ctParamSeen.Locations.FirstOrDefault(), ctParamSeen.Name, serviceName, exposedName));
+                DiagnosticReportInfo.TryAdd(diagnostics, compilation, "CAILS004", ctParamSeen.Locations.FirstOrDefault(), [ctParamSeen.Name, serviceName, exposedName], ct);
                 return null;
             }
 
@@ -72,7 +74,7 @@ internal static class MethodSignatureExtractor
             var mappedParam = TypeMapper.MapType(p.Type, pInt64Str, allowTypeParameters: false, collector);
             if (mappedParam is null)
             {
-                diagnostics.Add(DiagnosticReportInfo.FromLocation("CAILS001", p.Locations.FirstOrDefault(), p.Type.ToDisplayString(), serviceName, exposedName));
+                DiagnosticReportInfo.TryAdd(diagnostics, compilation, "CAILS001", p.Locations.FirstOrDefault(), [p.Type.ToDisplayString(), serviceName, exposedName], ct);
                 return null;
             }
 
@@ -88,11 +90,11 @@ internal static class MethodSignatureExtractor
 
         if (returnKind == MethodReturnKind.AsyncStream && !hasCancellationToken)
         {
-            diagnostics.Add(DiagnosticReportInfo.FromLocation("CAILS003", method.Locations.FirstOrDefault(), serviceName, exposedName, "returns IAsyncEnumerable<T> without a trailing CancellationToken parameter"));
+            DiagnosticReportInfo.TryAdd(diagnostics, compilation, "CAILS003", method.Locations.FirstOrDefault(), [serviceName, exposedName, "returns IAsyncEnumerable<T> without a trailing CancellationToken parameter"], ct);
         }
         else if (returnKind is MethodReturnKind.Void or MethodReturnKind.SyncValue && HasBlockingCallInSyntax(method))
         {
-            diagnostics.Add(DiagnosticReportInfo.FromLocation("CAILS003", method.Locations.FirstOrDefault(), serviceName, exposedName, "contains a blocking synchronous call; prefer async Task/ValueTask"));
+            DiagnosticReportInfo.TryAdd(diagnostics, compilation, "CAILS003", method.Locations.FirstOrDefault(), [serviceName, exposedName, "contains a blocking synchronous call; prefer async Task/ValueTask"], ct);
         }
 
         return new MethodModel(

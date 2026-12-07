@@ -1,5 +1,7 @@
+using System.Security;
 using System.Text;
 using Cails.Cli.Bindings;
+using Cails.Cli.Manifest;
 using Cails.Cli.Scaffolding.Types;
 
 namespace Cails.Cli.Scaffolding;
@@ -21,6 +23,13 @@ public static class ProjectScaffolder
         var projectName = TemplateTokenSubstitutor.ToCSharpIdentifier(options.ProjectName);
         var slug = TemplateTokenSubstitutor.ToPackageSlug(options.ProjectName);
         var appId = string.IsNullOrWhiteSpace(options.ApplicationId) ? $"com.cails.{slug.Replace('-', '_')}" : options.ApplicationId;
+        if (!ManifestValidator.IsValidIdentifier(appId))
+        {
+            throw new ArgumentException(
+                $"Invalid application identifier '{appId}'. Expected a reverse-DNS identifier (e.g., 'com.example.myapp').",
+                nameof(options));
+        }
+
         var pm = PackageManagerProfile.For(options.PackageManager, options.Template);
         var tokens = BuildTokens(projectName, slug, appId, options.Template, pm, options.CailsRepoRoot);
 
@@ -51,7 +60,8 @@ public static class ProjectScaffolder
     private static Dictionary<string, string> BuildTokens(
         string projectName, string slug, string appId, TemplateKind template, PackageManagerProfile pm, string? cailsRepoRoot)
     {
-        var repoRoot = string.IsNullOrWhiteSpace(cailsRepoRoot) ? null : Path.GetFullPath(cailsRepoRoot).Replace('\\', '/');
+        var rawRepoRoot = string.IsNullOrWhiteSpace(cailsRepoRoot) ? null : Path.GetFullPath(cailsRepoRoot).Replace('\\', '/');
+        var repoRoot = rawRepoRoot is null ? null : SecurityElement.Escape(rawRepoRoot);
         var appRefs = repoRoot is not null
             ? $"""
                   <ProjectReference Include="{repoRoot}/src/Cails/Cails.csproj" />

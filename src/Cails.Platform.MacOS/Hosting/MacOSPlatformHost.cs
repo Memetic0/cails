@@ -29,11 +29,12 @@ public sealed class MacOSPlatformHost : IPlatformHost
     /// <summary>Initializes a new instance of the <see cref="MacOSPlatformHost"/> class.</summary>
     public MacOSPlatformHost()
     {
-        Menus = new MacOSMenuService();
-        Dialogs = new MacOSDialogService();
-        Tray = new MacOSTrayService();
-        Clipboard = new MacOSClipboardService();
-        Screens = new MacOSScreenService();
+        MacOSLibraryResolver.EnsureRegistered();
+        Menus = new MacOSMenuService(_dispatcher);
+        Dialogs = new MacOSDialogService(_dispatcher);
+        Tray = new MacOSTrayService(_dispatcher);
+        Clipboard = new MacOSClipboardService(_dispatcher);
+        Screens = new MacOSScreenService(_dispatcher);
     }
 
     /// <inheritdoc />
@@ -90,11 +91,13 @@ public sealed class MacOSPlatformHost : IPlatformHost
         _dispatcher.BindCurrentThread();
         if (MacOSAppInterop.Init() == 0)
         {
+            _dispatcher.MarkStopped();
             return Task.FromException<int>(new InvalidOperationException("Failed to initialize AppKit NSApplication."));
         }
         using var ctReg = ct.Register(() => RequestShutdown(0));
         _dispatcher.Post(() => Ready?.Invoke(this, EventArgs.Empty));
-        MacOSAppInterop.Run();
+        try { MacOSAppInterop.Run(); }
+        finally { _dispatcher.MarkStopped(); }
         return Task.FromResult(Volatile.Read(ref _exitCode));
     }
 

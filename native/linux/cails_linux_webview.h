@@ -17,7 +17,7 @@ typedef void (*cails_closed_cb)(void* user_data);
 int32_t cails_gtk_try_init(void);
 void cails_gtk_run_loop(void);
 void cails_gtk_quit_loop(void);
-void cails_gtk_post_idle(cails_idle_cb cb, void* user_data);
+void cails_gtk_post_idle(cails_idle_cb cb, cails_idle_cb destroy_cb, void* user_data);
 int32_t cails_gtk_is_dark_theme(void);
 int32_t cails_gtk_get_primary_screen(int32_t* x, int32_t* y, int32_t* w, int32_t* h, double* scale);
 

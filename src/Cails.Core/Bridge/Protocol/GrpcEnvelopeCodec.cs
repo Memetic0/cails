@@ -11,6 +11,9 @@ public static class GrpcEnvelopeCodec
     /// <summary>Transport prefix identifying Cails gRPC Protobuf v1 wire envelopes.</summary>
     public const string TransportPrefix = "gp1:";
 
+    /// <summary>Default maximum decoded envelope byte size (16 MiB).</summary>
+    public const int DefaultMaxFrameBytes = 16 * 1024 * 1024;
+
     /// <summary>Encodes <paramref name="envelope"/> into raw binary Protobuf bytes.</summary>
     public static byte[] EncodeBytes(GrpcEnvelopePayload envelope)
     {
@@ -37,10 +40,20 @@ public static class GrpcEnvelopeCodec
 
     /// <summary>Decodes raw binary Protobuf bytes into a validated <see cref="GrpcEnvelopePayload"/>.</summary>
     public static GrpcEnvelopePayload DecodeBytes(ReadOnlySpan<byte> bytes)
+        => DecodeBytesBounded(bytes, DefaultMaxFrameBytes);
+
+    /// <summary>Decodes raw binary Protobuf bytes into a validated <see cref="GrpcEnvelopePayload"/> enforcing <paramref name="maxFrameBytes"/>.</summary>
+    public static GrpcEnvelopePayload DecodeBytesBounded(ReadOnlySpan<byte> bytes, int maxFrameBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFrameBytes);
         if (bytes.IsEmpty)
         {
             throw new FormatException("Empty gRPC bridge envelope.");
+        }
+
+        if (bytes.Length > maxFrameBytes)
+        {
+            throw new FormatException($"gRPC bridge envelope size {bytes.Length} exceeds maximum of {maxFrameBytes} bytes.");
         }
 
         var id = string.Empty;
@@ -89,21 +102,37 @@ public static class GrpcEnvelopeCodec
 
     /// <summary>Deserializes a prefixed WebView transport frame into a <see cref="GrpcEnvelopePayload"/>.</summary>
     public static GrpcEnvelopePayload Deserialize(string transportFrame)
+        => DeserializeBounded(transportFrame, DefaultMaxFrameBytes);
+
+    /// <summary>Deserializes a prefixed WebView transport frame into a <see cref="GrpcEnvelopePayload"/> enforcing <paramref name="maxFrameBytes"/>.</summary>
+    public static GrpcEnvelopePayload DeserializeBounded(string transportFrame, int maxFrameBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFrameBytes);
         if (string.IsNullOrEmpty(transportFrame) || !transportFrame.StartsWith(TransportPrefix, StringComparison.Ordinal))
         {
             throw new FormatException("Missing or invalid gRPC bridge envelope prefix.");
         }
 
         var payloadSlice = transportFrame.AsSpan(TransportPrefix.Length);
-        var maxBytes = (payloadSlice.Length * 3 / 4) + 4;
+        var maxBase64Chars = (((long)maxFrameBytes + 2L) / 3L * 4L) + 4L;
+        if (payloadSlice.Length > maxBase64Chars)
+        {
+            throw new FormatException($"Transport frame exceeds maximum size of {maxFrameBytes} bytes.");
+        }
+
+        var maxBytes = (int)((((long)payloadSlice.Length * 3L) / 4L) + 4L);
         var buffer = new byte[maxBytes];
         if (!Convert.TryFromBase64Chars(payloadSlice, buffer, out var bytesWritten))
         {
             throw new FormatException("Invalid Base64 payload in gRPC bridge envelope.");
         }
 
-        return DecodeBytes(buffer.AsSpan(0, bytesWritten));
+        if (bytesWritten > maxFrameBytes)
+        {
+            throw new FormatException($"Transport frame exceeds maximum size of {maxFrameBytes} bytes.");
+        }
+
+        return DecodeBytesBounded(buffer.AsSpan(0, bytesWritten), maxFrameBytes);
     }
 
     private static void ValidateEnvelope(GrpcWireKind kind, string id, string? path, ReadOnlyMemory<byte> grpcFrame)

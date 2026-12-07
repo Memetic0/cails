@@ -2,6 +2,7 @@ using System.Globalization;
 using Cails.Platform.Abstractions.Screens;
 using Cails.Platform.Abstractions.Screens.Types;
 using Cails.Platform.Abstractions.Windowing.Types;
+using Cails.Platform.MacOS.Dispatching;
 using Cails.Platform.MacOS.Interop;
 using Cails.Platform.MacOS.Interop.Types;
 
@@ -20,15 +21,27 @@ public sealed class MacOSScreenService : IScreenService
         2.0,
         true);
 
+    private readonly MacOSUiDispatcher? _dispatcher;
+
+    /// <summary>Initializes a new instance of the <see cref="MacOSScreenService"/> class.</summary>
+    public MacOSScreenService()
+    {
+        MacOSLibraryResolver.EnsureRegistered();
+    }
+
+    internal MacOSScreenService(MacOSUiDispatcher dispatcher)
+        : this()
+    {
+        _dispatcher = dispatcher;
+    }
+
     /// <inheritdoc />
     public IReadOnlyList<ScreenInfo> GetAll()
     {
-        if (!OperatingSystem.IsMacOS())
-        {
-            return [FallbackPrimary];
-        }
-
-        var screens = ReadNativeScreens();
+        if (!OperatingSystem.IsMacOS()) { return [FallbackPrimary]; }
+        var screens = _dispatcher is { IsRunning: true } && !_dispatcher.CheckAccess()
+            ? _dispatcher.InvokeAsync(ReadNativeScreens).AsTask().GetAwaiter().GetResult()
+            : ReadNativeScreens();
         return screens.Count > 0 ? screens : [FallbackPrimary];
     }
 

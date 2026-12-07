@@ -18,6 +18,10 @@ public static partial class ManifestValidator
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)+$", RegexOptions.CultureInvariant)]
     private static partial Regex ReverseDnsRegex();
 
+    /// <summary>Returns <see langword="true"/> when <paramref name="value"/> is a valid reverse-DNS identifier.</summary>
+    public static bool IsValidIdentifier(string? value)
+        => !string.IsNullOrWhiteSpace(value) && ReverseDnsRegex().IsMatch(value);
+
     /// <summary>Validates <paramref name="manifest"/> and returns human-friendly property-path errors.</summary>
     public static ManifestValidationResult Validate(string manifestPath, CailsProjectManifest? manifest)
     {
@@ -36,15 +40,15 @@ public static partial class ManifestValidator
         var rootTrimmed = projectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var rootPrefix = rootTrimmed + Path.DirectorySeparatorChar;
 
-        RequireNonEmpty(errors, manifestPath, "$.name", manifest.Name);
+        RequireSafeScalar(errors, manifestPath, "$.name", manifest.Name);
 
-        if (string.IsNullOrWhiteSpace(manifest.Identifier) || !ReverseDnsRegex().IsMatch(manifest.Identifier))
+        if (!IsValidIdentifier(manifest.Identifier))
         {
             errors.Add(
                 $"Invalid cails.json at '{manifestPath}': property '$.identifier' must be a valid reverse-DNS identifier (e.g., 'com.example.myapp').");
         }
 
-        RequireNonEmpty(errors, manifestPath, "$.version", manifest.Version);
+        RequireSafeScalar(errors, manifestPath, "$.version", manifest.Version);
 
         if (manifest.Backend is null)
         {
@@ -143,6 +147,24 @@ public static partial class ManifestValidator
         errors.Add(
             $"Invalid cails.json at '{manifestPath}': property '{jsonPath}' resolves outside the permitted project boundary (got '{raw}').");
         return null;
+    }
+
+    private static void RequireSafeScalar(List<string> errors, string manifestPath, string jsonPath, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            errors.Add($"Invalid cails.json at '{manifestPath}': required property '{jsonPath}' must be a non-empty string.");
+            return;
+        }
+
+        if (value.Contains('/', StringComparison.Ordinal)
+            || value.Contains('\\', StringComparison.Ordinal)
+            || value.Contains(':', StringComparison.Ordinal)
+            || value.Contains("..", StringComparison.Ordinal)
+            || value.IndexOfAny(['\r', '\n', '\0']) >= 0)
+        {
+            errors.Add($"Invalid cails.json at '{manifestPath}': property '{jsonPath}' contains forbidden path or control characters.");
+        }
     }
 
     private static void RequireNonEmpty(List<string> errors, string manifestPath, string jsonPath, string? value)

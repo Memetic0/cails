@@ -12,58 +12,104 @@ int32_t cails_native_ping(int32_t value) {
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <dispatch/dispatch.h>
+#include <stdatomic.h>
 
 typedef struct CailsDispatchBox {
     cails_mac_dispatch_cb cb;
     void* user_data;
 } CailsDispatchBox;
 
-static NSMutableSet<NSValue*>* g_active_scheme_tasks = nil;
+static NSMutableDictionary<NSNumber*, id<WKURLSchemeTask>>* g_active_scheme_tasks = nil;
+static NSMapTable<id<WKURLSchemeTask>, NSNumber*>* g_task_to_id = nil;
 static NSLock* g_scheme_task_lock = nil;
+static _Atomic uint64_t g_next_scheme_task_id = 1;
 
 static void cails_ensure_task_registry(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        g_active_scheme_tasks = [[NSMutableSet alloc] init];
+        g_active_scheme_tasks = [[NSMutableDictionary alloc] init];
+        g_task_to_id = [NSMapTable strongToStrongObjectsMapTable];
         g_scheme_task_lock = [[NSLock alloc] init];
     });
 }
 
-@interface CailsMacWindowHolder : NSObject <WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate>
+@interface CailsMacWindowHolder : NSObject <WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate> {
+    atomic_flag _retainReleased;
+}
 @property (nonatomic, strong) NSWindow* window;
 @property (nonatomic, strong) WKWebView* webView;
 @property (nonatomic, assign) cails_mac_scheme_cb schemeCb;
+@property (nonatomic, assign) cails_mac_scheme_stop_cb schemeStopCb;
 @property (nonatomic, assign) cails_mac_js_msg_cb jsMsgCb;
 @property (nonatomic, assign) cails_mac_nav_cb navCb;
 @property (nonatomic, assign) cails_mac_closing_cb closingCb;
 @property (nonatomic, assign) cails_mac_closed_cb closedCb;
 @property (nonatomic, assign) void* userData;
+@property (nonatomic, assign) BOOL tornDown;
+- (void)teardownAndReleaseSelf;
 @end
 
 @implementation CailsMacWindowHolder
 
+- (instancetype)init {
+    self = [super init];
+    if (self != nil) {
+        atomic_flag_clear(&_retainReleased);
+    }
+    return self;
+}
+
+- (void)teardownAndReleaseSelf {
+    if (!self.tornDown) {
+        self.tornDown = YES;
+        if (self.webView != nil) {
+            [self.webView.configuration.userContentController removeScriptMessageHandlerForName:@"cails"];
+            self.webView.navigationDelegate = nil;
+            self.webView = nil;
+        }
+        if (self.window != nil) {
+            self.window.delegate = nil;
+            self.window = nil;
+        }
+    }
+
+    if (!atomic_flag_test_and_set(&_retainReleased)) {
+        CFRelease((__bridge CFTypeRef)self);
+    }
+}
+
 - (void)webView:(WKWebView*)webView startURLSchemeTask:(id<WKURLSchemeTask>)urlSchemeTask {
     (void)webView;
     cails_ensure_task_registry();
-    NSValue* key = [NSValue valueWithPointer:(__bridge void*)urlSchemeTask];
+    uint64_t rawId = atomic_fetch_add(&g_next_scheme_task_id, 1);
+    NSNumber* key = @(rawId);
     [g_scheme_task_lock lock];
-    [g_active_scheme_tasks addObject:key];
+    g_active_scheme_tasks[key] = urlSchemeTask;
+    [g_task_to_id setObject:key forKey:urlSchemeTask];
     [g_scheme_task_lock unlock];
 
     if (self.schemeCb != NULL) {
         const char* method = urlSchemeTask.request.HTTPMethod ? urlSchemeTask.request.HTTPMethod.UTF8String : "GET";
         const char* uri = urlSchemeTask.request.URL.absoluteString ? urlSchemeTask.request.URL.absoluteString.UTF8String : "cails://app/";
-        self.schemeCb((__bridge void*)urlSchemeTask, method, uri, self.userData);
+        self.schemeCb((void*)(uintptr_t)rawId, method, uri, self.userData);
     }
 }
 
 - (void)webView:(WKWebView*)webView stopURLSchemeTask:(id<WKURLSchemeTask>)urlSchemeTask {
     (void)webView;
     cails_ensure_task_registry();
-    NSValue* key = [NSValue valueWithPointer:(__bridge void*)urlSchemeTask];
+    NSNumber* key = nil;
     [g_scheme_task_lock lock];
-    [g_active_scheme_tasks removeObject:key];
+    key = [g_task_to_id objectForKey:urlSchemeTask];
+    if (key != nil) {
+        [g_active_scheme_tasks removeObjectForKey:key];
+        [g_task_to_id removeObjectForKey:urlSchemeTask];
+    }
     [g_scheme_task_lock unlock];
+
+    if (key != nil && self.schemeStopCb != NULL) {
+        self.schemeStopCb((void*)(uintptr_t)key.unsignedLongLongValue, self.userData);
+    }
 }
 
 - (void)userContentController:(WKUserContentController*)userContentController didReceiveScriptMessage:(WKScriptMessage*)message {
@@ -110,9 +156,14 @@ static void cails_ensure_task_registry(void) {
 
 - (void)windowWillClose:(NSNotification*)notification {
     (void)notification;
-    if (self.closedCb != NULL) {
-        self.closedCb(self.userData);
+    cails_mac_closed_cb cb = self.closedCb;
+    void* ud = self.userData;
+    self.closedCb = NULL;
+    self.userData = NULL;
+    if (cb != NULL) {
+        cb(ud);
     }
+    [self teardownAndReleaseSelf];
 }
 
 @end
@@ -199,12 +250,14 @@ void* cails_mac_window_create(
     const char* title, int32_t width, int32_t height,
     int32_t resizable, int32_t frameless, int32_t always_on_top,
     int32_t backdrop_kind, int32_t enable_devtools,
-    cails_mac_scheme_cb scheme_cb, cails_mac_js_msg_cb js_msg_cb,
+    cails_mac_scheme_cb scheme_cb, cails_mac_scheme_stop_cb scheme_stop_cb,
+    cails_mac_js_msg_cb js_msg_cb,
     cails_mac_nav_cb nav_cb, cails_mac_closing_cb closing_cb,
     cails_mac_closed_cb closed_cb, void* user_data) {
     @autoreleasepool {
         CailsMacWindowHolder* holder = [[CailsMacWindowHolder alloc] init];
         holder.schemeCb = scheme_cb;
+        holder.schemeStopCb = scheme_stop_cb;
         holder.jsMsgCb = js_msg_cb;
         holder.navCb = nav_cb;
         holder.closingCb = closing_cb;
@@ -217,6 +270,7 @@ void* cails_mac_window_create(
 
         NSRect rect = NSMakeRect(100, 100, width > 0 ? width : 1024, height > 0 ? height : 768);
         NSWindow* win = [[NSWindow alloc] initWithContentRect:rect styleMask:style backing:NSBackingStoreBuffered defer:NO];
+        win.releasedWhenClosed = NO;
         win.title = title ? [NSString stringWithUTF8String:title] : @"Cails";
         win.delegate = holder;
         if (frameless) {
@@ -319,8 +373,18 @@ void cails_mac_window_start_drag(void* handle) {
 
 void cails_mac_window_close(void* handle) {
     if (!handle) return;
-    CailsMacWindowHolder* h = (__bridge_transfer CailsMacWindowHolder*)handle;
-    [h.window close];
+    CailsMacWindowHolder* h = (__bridge CailsMacWindowHolder*)handle;
+    NSWindow* win = h.window;
+    if (win != nil) {
+        [win close];
+    }
+    [h teardownAndReleaseSelf];
+}
+
+void* cails_mac_window_get_nswindow(void* handle) {
+    if (!handle) return NULL;
+    CailsMacWindowHolder* h = (__bridge CailsMacWindowHolder*)handle;
+    return h.window != nil ? (__bridge void*)h.window : NULL;
 }
 
 void cails_mac_webview_navigate(void* handle, const char* uri) {
@@ -359,19 +423,20 @@ void cails_mac_scheme_finish(
     const char* header_names_csv, const char* header_values_nl) {
     if (!task_ptr) return;
     cails_ensure_task_registry();
-    NSValue* key = [NSValue valueWithPointer:task_ptr];
+    NSNumber* key = @((uint64_t)(uintptr_t)task_ptr);
+    id<WKURLSchemeTask> task = nil;
     [g_scheme_task_lock lock];
-    BOOL active = [g_active_scheme_tasks containsObject:key];
-    if (active) {
-        [g_active_scheme_tasks removeObject:key];
+    task = g_active_scheme_tasks[key];
+    if (task != nil) {
+        [g_active_scheme_tasks removeObjectForKey:key];
+        [g_task_to_id removeObjectForKey:task];
     }
     [g_scheme_task_lock unlock];
-    if (!active) {
+    if (task == nil) {
         return;
     }
 
     @autoreleasepool {
-        id<WKURLSchemeTask> task = (__bridge id<WKURLSchemeTask>)task_ptr;
         NSMutableDictionary<NSString*, NSString*>* headers = [NSMutableDictionary dictionary];
         headers[@"Content-Type"] = content_type ? [NSString stringWithUTF8String:content_type] : @"application/octet-stream";
         headers[@"Content-Length"] = [NSString stringWithFormat:@"%d", length > 0 ? length : 0];

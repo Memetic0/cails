@@ -31,7 +31,7 @@ internal static class UnixSocketFrameChannel
     public static ValueTask SendAckAsync(Socket socket, CancellationToken ct)
         => new(socket.SendAsync(AckByte, SocketFlags.None, ct).AsTask());
 
-    public static async Task SendFrameAndWaitAckAsync(
+    public static async Task<bool> SendFrameAndWaitAckAsync(
         string socketPath,
         ReadOnlyMemory<byte> payload,
         CancellationToken ct)
@@ -50,14 +50,24 @@ internal static class UnixSocketFrameChannel
                 await client.SendAsync(frame, SocketFlags.None, ct).ConfigureAwait(false);
 
                 var ack = new byte[1];
-                await ReadExactAsync(client, ack, ct).ConfigureAwait(false);
-                return;
+                var gotAck = await ReadExactAsync(client, ack, ct).ConfigureAwait(false);
+                if (gotAck && ack[0] == AckByte[0])
+                {
+                    return true;
+                }
+
+                if (attempt < maxAttempts - 1)
+                {
+                    await Task.Delay(25, ct).ConfigureAwait(false);
+                }
             }
             catch (SocketException) when (attempt < maxAttempts - 1)
             {
                 await Task.Delay(25, ct).ConfigureAwait(false);
             }
         }
+
+        return false;
     }
 
     private static async Task<bool> ReadExactAsync(Socket socket, Memory<byte> buffer, CancellationToken ct)

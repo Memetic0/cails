@@ -20,7 +20,7 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
             WellKnownMetadataNames.CailsServiceAttribute,
             predicate: static (node, _) => node is ClassDeclarationSyntax,
             transform: static (ctx, ct) => ctx.TargetSymbol is INamedTypeSymbol sym
-                ? CompilationApiFingerprinter.GetOrExtractService(ctx.SemanticModel.Compilation, sym, ct)
+                ? CompilationApiFingerprinter.GetOrExtractService(ctx.SemanticModel.Compilation, ctx.TargetNode.SyntaxTree, sym, ct)
                 : null)
             .Where(static m => m is not null)
             .Select(static (m, _) => m!)

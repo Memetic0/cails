@@ -106,6 +106,8 @@ public sealed class MacOSWebViewHandle : IWebViewHandle
         return !args.Cancel;
     }
 
+    internal void CancelSchemeTask(nint taskPtr) => _taskTracker.CancelTask(taskPtr);
+
     internal void DispatchSchemeTask(nint taskPtr, string method, Uri uri)
     {
         _taskTracker.StartTask(taskPtr);

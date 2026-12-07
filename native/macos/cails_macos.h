@@ -11,7 +11,8 @@ int32_t cails_native_abi_version(void);
 int32_t cails_native_ping(int32_t value);
 
 typedef void (*cails_mac_dispatch_cb)(void* user_data);
-typedef void (*cails_mac_scheme_cb)(void* task_ptr, const char* method, const char* uri, void* user_data);
+typedef void (*cails_mac_scheme_cb)(void* task_id, const char* method, const char* uri, void* user_data);
+typedef void (*cails_mac_scheme_stop_cb)(void* task_id, void* user_data);
 typedef void (*cails_mac_js_msg_cb)(void* user_data, const char* origin, const char* json);
 typedef int32_t (*cails_mac_nav_cb)(void* user_data, const char* uri, int32_t is_main_frame);
 typedef int32_t (*cails_mac_closing_cb)(void* user_data);
@@ -34,6 +35,7 @@ void* cails_mac_window_create(
     int32_t backdrop_kind,
     int32_t enable_devtools,
     cails_mac_scheme_cb scheme_cb,
+    cails_mac_scheme_stop_cb scheme_stop_cb,
     cails_mac_js_msg_cb js_msg_cb,
     cails_mac_nav_cb nav_cb,
     cails_mac_closing_cb closing_cb,
@@ -50,6 +52,7 @@ void cails_mac_window_set_state(void* handle, int32_t state);
 void cails_mac_window_set_always_on_top(void* handle, int32_t on_top);
 void cails_mac_window_start_drag(void* handle);
 void cails_mac_window_close(void* handle);
+void* cails_mac_window_get_nswindow(void* handle);
 
 void cails_mac_webview_navigate(void* handle, const char* uri);
 void cails_mac_webview_reload(void* handle);

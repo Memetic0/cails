@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Cails.Platform.Abstractions.Menus.Types;
 using Cails.Platform.Abstractions.Tray;
 using Cails.Platform.Abstractions.Tray.Types;
+using Cails.Platform.MacOS.Dispatching;
 using Cails.Platform.MacOS.Interop;
 
 namespace Cails.Platform.MacOS.Services;
@@ -13,14 +14,16 @@ namespace Cails.Platform.MacOS.Services;
 public sealed class MacOSTrayHandle : ITrayHandle
 {
     private readonly Action<MacOSTrayHandle> _onDisposed;
+    private readonly MacOSUiDispatcher? _dispatcher;
     private GCHandle _selfHandle;
     private nint _nativeHandle;
     private int _disposed;
 
-    internal MacOSTrayHandle(TrayOptions options, Action<MacOSTrayHandle> onDisposed)
+    internal MacOSTrayHandle(TrayOptions options, Action<MacOSTrayHandle> onDisposed, MacOSUiDispatcher? dispatcher = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _onDisposed = onDisposed;
+        _dispatcher = dispatcher;
         Tooltip = options.Tooltip;
         IsTemplateImage = options.IsTemplateImage;
         IconPng = options.IconPng.ToArray();
@@ -50,23 +53,23 @@ public sealed class MacOSTrayHandle : ITrayHandle
     {
         ArgumentNullException.ThrowIfNull(tooltip);
         Tooltip = tooltip;
-        if (_nativeHandle != 0 && OperatingSystem.IsMacOS())
-        {
-            MacOSDesktopInterop.StatusItemSetTooltip(_nativeHandle, tooltip);
-        }
+        RunOnUiThread(() => { if (_nativeHandle != 0 && OperatingSystem.IsMacOS()) { MacOSDesktopInterop.StatusItemSetTooltip(_nativeHandle, tooltip); } });
     }
 
     /// <inheritdoc />
     public unsafe void SetIcon(ReadOnlyMemory<byte> iconPng)
     {
         IconPng = iconPng.ToArray();
-        if (_nativeHandle != 0 && OperatingSystem.IsMacOS() && !iconPng.IsEmpty)
+        RunOnUiThread(() =>
         {
-            fixed (byte* ptr = iconPng.Span)
+            if (_nativeHandle != 0 && OperatingSystem.IsMacOS() && !IconPng.IsEmpty)
             {
-                MacOSDesktopInterop.StatusItemSetIcon(_nativeHandle, ptr, iconPng.Length, IsTemplateImage ? 1 : 0);
+                fixed (byte* ptr = IconPng.Span)
+                {
+                    MacOSDesktopInterop.StatusItemSetIcon(_nativeHandle, ptr, IconPng.Length, IsTemplateImage ? 1 : 0);
+                }
             }
-        }
+        });
     }
 
     /// <inheritdoc />
@@ -86,11 +89,14 @@ public sealed class MacOSTrayHandle : ITrayHandle
             return;
         }
 
-        if (_nativeHandle != 0 && OperatingSystem.IsMacOS())
+        RunOnUiThread(() =>
         {
-            MacOSDesktopInterop.StatusItemDestroy(_nativeHandle);
-            _nativeHandle = 0;
-        }
+            if (_nativeHandle != 0 && OperatingSystem.IsMacOS())
+            {
+                MacOSDesktopInterop.StatusItemDestroy(_nativeHandle);
+                _nativeHandle = 0;
+            }
+        });
 
         if (_selfHandle.IsAllocated)
         {
@@ -116,12 +122,24 @@ public sealed class MacOSTrayHandle : ITrayHandle
         }
     }
 
+    private void RunOnUiThread(Action action)
+    {
+        if (_dispatcher is { IsRunning: true } && !_dispatcher.CheckAccess())
+        {
+            _dispatcher.InvokeAsync(action).AsTask().GetAwaiter().GetResult();
+            return;
+        }
+
+        action();
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnStatusItemClicked(nint userData)
     {
-        if (GCHandle.FromIntPtr(userData).Target is MacOSTrayHandle handle)
+        try
         {
-            handle.RaiseClicked();
+            if (GCHandle.FromIntPtr(userData).Target is MacOSTrayHandle handle) { handle.RaiseClicked(); }
         }
+        catch { /* Never unwind managed exceptions across AppKit NSStatusItem callbacks. */ }
     }
 }

@@ -46,6 +46,7 @@ internal sealed class StjDescriptorCollector
             return "Type_ReadOnlyMemory_Byte";
         }
         var csClosed = core.ToDisplayString(GlobalFormat);
+        if (ScalarTypeMapper.IsUnsupportedType(core, csClosed, false)) { return string.Empty; }
         var scalarConv = ScalarTypeMapper.GetStjConverterName(core, csClosed);
         if (scalarConv is not null)
         {

@@ -18,7 +18,7 @@ internal static class LinuxLibraryResolver
         NativeLibrary.SetDllImportResolver(typeof(LinuxLibraryResolver).Assembly, Resolve);
     }
 
-    private static nint Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+    internal static nint Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
     {
         if (!string.Equals(libraryName, LibraryName, StringComparison.Ordinal))
         {
@@ -31,18 +31,21 @@ internal static class LinuxLibraryResolver
             return handle;
         }
 
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
+        var ridCandidate = Path.Combine(
+            AppContext.BaseDirectory,
+            "runtimes",
+            RuntimeInformation.RuntimeIdentifier,
+            "native",
+            "libcails_linux.so");
+        if (File.Exists(ridCandidate) && NativeLibrary.TryLoad(ridCandidate, out handle))
         {
-            var artifactCandidate = Path.Combine(dir.FullName, "artifacts", "native", "linux", "libcails_linux.so");
-            if (File.Exists(artifactCandidate) && NativeLibrary.TryLoad(artifactCandidate, out handle))
-            {
-                return handle;
-            }
-
-            dir = dir.Parent;
+            return handle;
         }
 
-        return 0;
+        const DllImportSearchPath safePaths =
+            DllImportSearchPath.ApplicationDirectory
+            | DllImportSearchPath.AssemblyDirectory
+            | DllImportSearchPath.SafeDirectories;
+        return NativeLibrary.TryLoad(libraryName, assembly, safePaths, out handle) ? handle : 0;
     }
 }

@@ -11,8 +11,17 @@ namespace Cails.Platform.MacOS.Dispatching;
 public sealed class MacOSUiDispatcher : IUiDispatcher
 {
     private int _uiThreadId;
+    private int _isRunning;
 
-    internal void BindCurrentThread() => Volatile.Write(ref _uiThreadId, Environment.CurrentManagedThreadId);
+    internal void BindCurrentThread()
+    {
+        Volatile.Write(ref _uiThreadId, Environment.CurrentManagedThreadId);
+        Volatile.Write(ref _isRunning, 1);
+    }
+
+    internal void MarkStopped() => Volatile.Write(ref _isRunning, 0);
+
+    internal bool IsRunning => UiThreadId != 0 && Volatile.Read(ref _isRunning) != 0;
 
     /// <inheritdoc />
     public int UiThreadId => Volatile.Read(ref _uiThreadId);
@@ -75,11 +84,12 @@ public sealed class MacOSUiDispatcher : IUiDispatcher
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnDispatchCallback(nint userData)
     {
-        var handle = GCHandle.FromIntPtr(userData);
         try
         {
-            if (handle.Target is Action action) { action(); }
+            var handle = GCHandle.FromIntPtr(userData);
+            try { if (handle.Target is Action action) { action(); } }
+            finally { if (handle.IsAllocated) { handle.Free(); } }
         }
-        finally { handle.Free(); }
+        catch { /* Never unwind managed exceptions across Objective-C/GCD frames. */ }
     }
 }

@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <_CailsLinuxTargetRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_CailsLinuxTargetRid>
+    <_CailsLinuxTargetRid Condition="'$(_CailsLinuxTargetRid)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">linux-x64</_CailsLinuxTargetRid>
+    <_CailsLinuxStaticArchive>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'native', '$(_CailsLinuxTargetRid)', 'libcails_linux.a'))</_CailsLinuxStaticArchive>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true' and Exists('$(_CailsLinuxStaticArchive)') and $([System.String]::Copy('$(_CailsLinuxTargetRid)').StartsWith('linux-'))">
+    <DirectPInvoke Include="cails_linux" />
+    <DirectPInvoke Include="__Internal" />
+    <NativeLibrary Include="$(_CailsLinuxStaticArchive)" />
+    <LinkerArg Include="-Wl,--as-needed" />
+    <LinkerArg Include="-lwebkit2gtk-4.1" />
+    <LinkerArg Include="-lgtk-3" />
+    <LinkerArg Include="-lgdk-3" />
+    <LinkerArg Include="-lgio-2.0" />
+    <LinkerArg Include="-lgobject-2.0" />
+    <LinkerArg Include="-lglib-2.0" />
+    <LinkerArg Include="-lsoup-3.0" />
+  </ItemGroup>
+</Project>

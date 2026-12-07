@@ -115,7 +115,7 @@ internal static class CSharpProtoCodecEmitter
         sb.Append("    { foreach (var item in v) { WriteField_").Append(d.InnerTypePropName).Append("(w, 1, item); } }\n\n");
         sb.Append("    internal static ").Append(d.CSharpClosedType).Append(" ReadField_").Append(d.PropName)
           .Append("(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)\n");
-        sb.Append("    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_").Append(d.PropName).Append("(ref sub); }\n\n");
+        sb.Append("    { var sub = r.ReadSubReader(); return ReadMessage_").Append(d.PropName).Append("(ref sub); }\n\n");
         sb.Append("    internal static ").Append(d.CSharpClosedType).Append(" ReadMessage_").Append(d.PropName)
           .Append("(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)\n    {\n");
         sb.Append("        var list = new global::System.Collections.Generic.List<").Append(d.InnerCSharpType).Append(">();\n");
@@ -141,12 +141,12 @@ internal static class CSharpProtoCodecEmitter
           .Append(d.InnerTypePropName).Append("(entry, 2, kv.Value); }); }\n    }\n\n");
         sb.Append("    internal static ").Append(d.CSharpClosedType).Append(" ReadField_").Append(d.PropName)
           .Append("(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)\n");
-        sb.Append("    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_").Append(d.PropName).Append("(ref sub); }\n\n");
+        sb.Append("    { var sub = r.ReadSubReader(); return ReadMessage_").Append(d.PropName).Append("(ref sub); }\n\n");
         sb.Append("    internal static ").Append(d.CSharpClosedType).Append(" ReadMessage_").Append(d.PropName)
           .Append("(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)\n    {\n");
         sb.Append("        var dict = new global::System.Collections.Generic.Dictionary<string, ").Append(d.InnerCSharpType).Append(">();\n");
         sb.Append("        while (r.TryReadTag(out var f, out var wt))\n        {\n            if (f == 1)\n            {\n");
-        sb.Append("                var er = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan());\n                var k = string.Empty; ")
+        sb.Append("                var er = r.ReadSubReader();\n                var k = string.Empty; ")
           .Append(d.InnerCSharpType).Append(" val = default!;\n");
         sb.Append("                while (er.TryReadTag(out var ef, out var ewt)) { if (ef == 1) { k = er.ReadString(); } else if (ef == 2) { val = ReadField_")
           .Append(d.InnerTypePropName).Append("(ref er); } else { er.SkipField(ewt); } }\n");

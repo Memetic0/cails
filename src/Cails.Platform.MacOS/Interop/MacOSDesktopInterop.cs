@@ -37,6 +37,10 @@ internal static unsafe partial class MacOSDesktopInterop
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     internal static partial void MenuPopup(nint menu, nint windowHandle, int x, int y);
 
+    [LibraryImport(Lib, EntryPoint = "cails_macos_menu_destroy")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    internal static partial void MenuDestroy(nint menu);
+
     [LibraryImport(Lib, EntryPoint = "cails_macos_menu_item_set_enabled")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     internal static partial void MenuItemSetEnabled(nint item, int enabled);

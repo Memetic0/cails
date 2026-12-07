@@ -43,7 +43,7 @@ public sealed class LinuxUiDispatcher : IUiDispatcher
         }
 
         var handle = GCHandle.Alloc(action);
-        LinuxGtkInterop.PostIdle(&OnIdleCallback, GCHandle.ToIntPtr(handle));
+        LinuxGtkInterop.PostIdle(&OnIdleCallback, &OnIdleDestroyed, GCHandle.ToIntPtr(handle));
     }
 
     /// <inheritdoc />
@@ -99,17 +99,29 @@ public sealed class LinuxUiDispatcher : IUiDispatcher
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnIdleCallback(nint userData)
     {
-        var handle = GCHandle.FromIntPtr(userData);
         try
         {
-            if (handle.Target is Action action)
+            var handle = GCHandle.FromIntPtr(userData);
+            try
             {
-                action();
+                if (handle.Target is Action action) { action(); }
+            }
+            finally
+            {
+                handle.Free();
             }
         }
-        finally
+        catch { /* Never let managed exceptions unwind across C/GLib frames. */ }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnIdleDestroyed(nint userData)
+    {
+        try
         {
-            handle.Free();
+            var handle = GCHandle.FromIntPtr(userData);
+            if (handle.IsAllocated) { handle.Free(); }
         }
+        catch { /* Never let managed exceptions unwind across C/GLib frames. */ }
     }
 }

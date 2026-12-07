@@ -235,6 +235,27 @@ describe("@cails/runtime binary gRPC + Protobuf + Mediator", () => {
     }
   });
 
+  test("ProtoReader enforces maximum nesting depth (64) and rejects overflowing varints", () => {
+    // Build a 65-deep nested length-delimited message (field 1 wrapping field 1 ...).
+    let bytes = new Uint8Array([0x08, 0x01]);
+    for (let depth = 0; depth < 66; depth++) {
+      bytes = new ProtoWriter().writeBytesField(1, bytes).finish();
+    }
+
+    const walk = (reader: ProtoReader): void => {
+      const tag = reader.nextTag();
+      if (!tag) { return; }
+      walk(reader.readSubReader());
+    };
+    expect(() => walk(new ProtoReader(bytes))).toThrow(/depth/i);
+
+    // 10-byte varint with 10th byte > 1 overflows 64-bit unsigned integer.
+    const badVarint = new Uint8Array([0x08, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02]);
+    const r = new ProtoReader(badVarint);
+    expect(r.nextTag()).toEqual([1, 0]);
+    expect(() => r.readInt64BigInt()).toThrow(/varint/i);
+  });
+
   test("minified IIFE bootstrap bundle is <= 6 KB gzipped", () => {
     const bundlePath = resolve(import.meta.dir, "../bundle/cails-runtime.iife.js");
     const raw = readFileSync(bundlePath);

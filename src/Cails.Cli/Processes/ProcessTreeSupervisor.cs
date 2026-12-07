@@ -41,15 +41,15 @@ public sealed class ProcessTreeSupervisor : IAsyncDisposable
         TextWriter? stdout = null,
         TextWriter? stderr = null)
     {
-        var (exe, args) = OperatingSystem.IsWindows()
-            ? ("cmd.exe", $"/c {shellCommand}")
-            : ("/bin/sh", $"-c \"{shellCommand.Replace("\"", "\\\"", StringComparison.Ordinal)}\"");
+        var (exe, argList) = OperatingSystem.IsWindows()
+            ? ("cmd.exe", (IReadOnlyList<string>)["/d", "/s", "/c", shellCommand])
+            : ("/bin/sh", (IReadOnlyList<string>)["-c", shellCommand]);
 
         return Start(new SupervisedProcessOptions
         {
             Label = label,
             FileName = exe,
-            Arguments = args,
+            ArgumentList = argList,
             WorkingDirectory = workingDirectory,
             EnvironmentVariables = environment,
             StandardOutput = stdout,
@@ -63,7 +63,7 @@ public sealed class ProcessTreeSupervisor : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
-        var psi = new ProcessStartInfo(options.FileName, options.Arguments)
+        var psi = new ProcessStartInfo(options.FileName)
         {
             WorkingDirectory = options.WorkingDirectory,
             RedirectStandardOutput = true,
@@ -71,6 +71,15 @@ public sealed class ProcessTreeSupervisor : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+
+        if (options.ArgumentList is not null)
+        {
+            foreach (var arg in options.ArgumentList) { psi.ArgumentList.Add(arg); }
+        }
+        else if (!string.IsNullOrEmpty(options.Arguments))
+        {
+            psi.Arguments = options.Arguments;
+        }
 
         if (options.EnvironmentVariables is not null)
         {

@@ -112,11 +112,11 @@ internal static class ReferencedAssemblyScanner
             || string.Equals(name, "System", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.", StringComparison.Ordinal)
             || name is "mscorlib" or "netstandard" or "Cails.Core" or "Cails.Assets"
+                or "Verify" or "DiffEngine" or "EmptyFiles" or "Argon" or "testhost"
             || name.StartsWith("Cails.Platform.", StringComparison.Ordinal)
-            || name.StartsWith("xunit", StringComparison.Ordinal)
-            || name.StartsWith("Verify", StringComparison.Ordinal)
-            || name.StartsWith("DiffEngine", StringComparison.Ordinal)
-            || name.StartsWith("EmptyFiles", StringComparison.Ordinal)
-            || name.StartsWith("Argon", StringComparison.Ordinal)
-            || name.StartsWith("testhost", StringComparison.Ordinal);
+            || name.StartsWith("xunit.", StringComparison.Ordinal)
+            || name.StartsWith("Verify.", StringComparison.Ordinal)
+            || name.StartsWith("DiffEngine.", StringComparison.Ordinal)
+            || name.StartsWith("EmptyFiles.", StringComparison.Ordinal)
+            || name.StartsWith("Argon.", StringComparison.Ordinal);
 }

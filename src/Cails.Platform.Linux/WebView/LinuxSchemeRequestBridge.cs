@@ -32,6 +32,12 @@ internal static class LinuxSchemeRequestBridge
         _ = CompleteAsync(schemeReq, args, dispatcher);
     }
 
+    public static void TryFinishFault(nint req)
+    {
+        try { FinishRaw(req, 500, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Scheme callback fault"), null, null); }
+        catch { /* Best-effort native fault finish. */ }
+    }
+
     public static unsafe void FinishRaw(
         nint req,
         int status,

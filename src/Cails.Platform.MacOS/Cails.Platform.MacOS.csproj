@@ -3,19 +3,21 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsCailsRuntimeLibrary>true</IsCailsRuntimeLibrary>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NativeMacOSSourceDir>$(MSBuildThisFileDirectory)..\..\native\macos</NativeMacOSSourceDir>
-    <NativeMacOSOutDir>$(MSBuildThisFileDirectory)..\..\artifacts\native\macos</NativeMacOSOutDir>
-    <NativeMacOSArchive>$(NativeMacOSOutDir)\libcails_macos.a</NativeMacOSArchive>
-    <NativeMacOSDylib>$(NativeMacOSOutDir)\libcails_macos.dylib</NativeMacOSDylib>
+    <NativeMacOSSourceDir>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'native', 'macos'))</NativeMacOSSourceDir>
+    <NativeMacOSOutDir>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'artifacts', 'native', 'macos'))</NativeMacOSOutDir>
+    <NativeMacOSArchive>$([MSBuild]::NormalizePath('$(NativeMacOSOutDir)', 'libcails_macos.a'))</NativeMacOSArchive>
+    <NativeMacOSDylib>$([MSBuild]::NormalizePath('$(NativeMacOSOutDir)', 'libcails_macos.dylib'))</NativeMacOSDylib>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Cails.Platform.Abstractions\Cails.Platform.Abstractions.csproj" />
     <InternalsVisibleTo Include="Cails.Conformance.Tests" />
+    <None Include="build/Cails.Platform.MacOS.targets" Pack="true" PackagePath="build/Cails.Platform.MacOS.targets" />
+    <None Include="build/Cails.Platform.MacOS.targets" Pack="true" PackagePath="buildTransitive/Cails.Platform.MacOS.targets" />
   </ItemGroup>
 
   <Target Name="BuildMacOSNativeShim"
-          BeforeTargets="CoreCompile"
+          BeforeTargets="CoreCompile;AssignTargetPaths"
           Condition="$([MSBuild]::IsOSPlatform('OSX'))"
           Inputs="$(NativeMacOSSourceDir)/cails_macos.m;$(NativeMacOSSourceDir)/cails_macos.h;$(NativeMacOSSourceDir)/cails_macos_desktop.m;$(NativeMacOSSourceDir)/cails_macos_desktop.h"
           Outputs="$(NativeMacOSArchive);$(NativeMacOSDylib)">
@@ -27,10 +29,23 @@
     <Exec Command="ar rcs &quot;$(NativeMacOSOutDir)/libcails_macos_arm64.a&quot; &quot;$(NativeMacOSOutDir)/cails_macos_arm64.o&quot; &quot;$(NativeMacOSOutDir)/cails_macos_desktop_arm64.o&quot;" />
     <Exec Command="ar rcs &quot;$(NativeMacOSOutDir)/libcails_macos_x86_64.a&quot; &quot;$(NativeMacOSOutDir)/cails_macos_x86_64.o&quot; &quot;$(NativeMacOSOutDir)/cails_macos_desktop_x86_64.o&quot;" />
     <Exec Command="lipo -create &quot;$(NativeMacOSOutDir)/libcails_macos_arm64.a&quot; &quot;$(NativeMacOSOutDir)/libcails_macos_x86_64.a&quot; -output &quot;$(NativeMacOSArchive)&quot;" />
-    <Exec Command="clang -arch arm64 -arch x86_64 -shared -O2 -fobjc-arc -Wall -Wextra -Werror &quot;$(NativeMacOSSourceDir)/cails_macos.m&quot; &quot;$(NativeMacOSSourceDir)/cails_macos_desktop.m&quot; -framework AppKit -framework WebKit -framework Foundation -o &quot;$(NativeMacOSDylib)&quot;" />
+    <Exec Command="clang -arch arm64 -arch x86_64 -shared -O2 -fobjc-arc -Wall -Wextra -Werror &quot;$(NativeMacOSSourceDir)/cails_macos.m&quot; &quot;$(NativeMacOSSourceDir)/cails_macos_desktop.m&quot; -framework AppKit -framework WebKit -framework Foundation -framework UniformTypeIdentifiers -o &quot;$(NativeMacOSDylib)&quot;" />
   </Target>
 
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) and Exists('$(NativeMacOSDylib)')">
-    <Content Include="$(NativeMacOSDylib)" CopyToOutputDirectory="PreserveNewest" Link="libcails_macos.dylib" />
-  </ItemGroup>
+  <Target Name="StageMacOSNativeShimItems"
+          DependsOnTargets="BuildMacOSNativeShim"
+          BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;_GetPackageFiles"
+          Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <ItemGroup Condition="Exists('$(NativeMacOSDylib)')">
+      <None Include="$(NativeMacOSDylib)"
+            Link="libcails_macos.dylib"
+            CopyToOutputDirectory="PreserveNewest"
+            Pack="true"
+            PackagePath="runtimes/osx-arm64/native/libcails_macos.dylib;runtimes/osx-x64/native/libcails_macos.dylib" />
+    </ItemGroup>
+    <ItemGroup Condition="Exists('$(NativeMacOSArchive)')">
+      <None Include="$(NativeMacOSArchive)" Pack="true" PackagePath="build/native/osx/libcails_macos.a" />
+      <None Include="$(NativeMacOSArchive)" Pack="true" PackagePath="buildTransitive/native/osx/libcails_macos.a" />
+    </ItemGroup>
+  </Target>
 </Project>

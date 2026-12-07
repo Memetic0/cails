@@ -76,4 +76,27 @@ public sealed class CrossAssemblyDiscoveryTests
         Assert.Contains("syntax = \"proto3\";", tsFiles["schema.proto"], StringComparison.Ordinal);
         Assert.Contains("service BillingService", tsFiles["schema.proto"], StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ReferencedAssemblyNamedSystemMonitorContractsIsNotSkippedByFrameworkPrefixFilter()
+    {
+        const string contractsSource = """
+            using Cails.Core.Attributes;
+
+            namespace SystemMonitor.Contracts;
+
+            [CailsEvent("metrics:cpu")]
+            public sealed record CpuMetricsEvent(int Percent);
+            """;
+
+        var contractsComp = RoslynTestHost.CreateCompilation(contractsSource, "SystemMonitor.Contracts");
+        var hostComp = RoslynTestHost.CreateCompilation(
+            "namespace HostApp; public static class Marker { }",
+            "HostApp",
+            extraReferences: [contractsComp.ToMetadataReference()]);
+
+        var files = TypeScriptBundleBuilder.GenerateFromCompilation(hostComp).ToDictionary(f => f.RelativePath, f => f.Content);
+        Assert.Contains("readonly \"metrics:cpu\": CpuMetricsEvent;", files["events.ts"], StringComparison.Ordinal);
+        Assert.Contains("export interface CpuMetricsEvent", files["models.ts"], StringComparison.Ordinal);
+    }
 }

@@ -22,11 +22,19 @@ internal sealed class ExclusiveFileLock : IAsyncDisposable
 
         try
         {
-            _stream = new FileStream(
-                _lockFilePath,
-                FileMode.OpenOrCreate,
-                FileAccess.ReadWrite,
-                FileShare.None);
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.OpenOrCreate,
+                Access = FileAccess.ReadWrite,
+                Share = FileShare.None,
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
+            _stream = new FileStream(_lockFilePath, options);
+            SingleInstanceSecurityHelper.SetOwnerOnlyFileMode(_lockFilePath);
             return true;
         }
         catch (IOException)

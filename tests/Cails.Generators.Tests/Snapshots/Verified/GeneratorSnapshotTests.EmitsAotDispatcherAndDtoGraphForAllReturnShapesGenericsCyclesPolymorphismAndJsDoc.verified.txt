@@ -28,7 +28,7 @@ internal sealed class CailsGeneratedProtoCodecs : global::Cails.Core.Bridge.Erro
     }
 
     internal static global::SnapshotApp.CircleShape ReadField_Type_SnapshotApp_CircleShape(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
-    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_Type_SnapshotApp_CircleShape(ref sub); }
+    { var sub = r.ReadSubReader(); return ReadMessage_Type_SnapshotApp_CircleShape(ref sub); }
 
     internal static global::SnapshotApp.CircleShape ReadMessage_Type_SnapshotApp_CircleShape(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
     {
@@ -55,7 +55,7 @@ internal sealed class CailsGeneratedProtoCodecs : global::Cails.Core.Bridge.Erro
     }
 
     internal static global::SnapshotApp.PagedResult<global::SnapshotApp.TreeNode> ReadField_Type_SnapshotApp_PagedResult_SnapshotApp_TreeNode_(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
-    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_Type_SnapshotApp_PagedResult_SnapshotApp_TreeNode_(ref sub); }
+    { var sub = r.ReadSubReader(); return ReadMessage_Type_SnapshotApp_PagedResult_SnapshotApp_TreeNode_(ref sub); }
 
     internal static global::SnapshotApp.PagedResult<global::SnapshotApp.TreeNode> ReadMessage_Type_SnapshotApp_PagedResult_SnapshotApp_TreeNode_(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
     {
@@ -94,7 +94,7 @@ internal sealed class CailsGeneratedProtoCodecs : global::Cails.Core.Bridge.Erro
     }
 
     internal static global::SnapshotApp.RectShape ReadField_Type_SnapshotApp_RectShape(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
-    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_Type_SnapshotApp_RectShape(ref sub); }
+    { var sub = r.ReadSubReader(); return ReadMessage_Type_SnapshotApp_RectShape(ref sub); }
 
     internal static global::SnapshotApp.RectShape ReadMessage_Type_SnapshotApp_RectShape(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
     {
@@ -123,7 +123,7 @@ internal sealed class CailsGeneratedProtoCodecs : global::Cails.Core.Bridge.Erro
     }
 
     internal static global::SnapshotApp.ShapeBase ReadField_Type_SnapshotApp_ShapeBase(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
-    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_Type_SnapshotApp_ShapeBase(ref sub); }
+    { var sub = r.ReadSubReader(); return ReadMessage_Type_SnapshotApp_ShapeBase(ref sub); }
 
     internal static global::SnapshotApp.ShapeBase ReadMessage_Type_SnapshotApp_ShapeBase(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
     {
@@ -161,7 +161,7 @@ internal sealed class CailsGeneratedProtoCodecs : global::Cails.Core.Bridge.Erro
     }
 
     internal static global::SnapshotApp.TreeNode ReadField_Type_SnapshotApp_TreeNode(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
-    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_Type_SnapshotApp_TreeNode(ref sub); }
+    { var sub = r.ReadSubReader(); return ReadMessage_Type_SnapshotApp_TreeNode(ref sub); }
 
     internal static global::SnapshotApp.TreeNode ReadMessage_Type_SnapshotApp_TreeNode(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
     {
@@ -189,7 +189,7 @@ internal sealed class CailsGeneratedProtoCodecs : global::Cails.Core.Bridge.Erro
     { foreach (var item in v) { WriteField_Type_SnapshotApp_TreeNode(w, 1, item); } }
 
     internal static global::System.Collections.Generic.IReadOnlyList<global::SnapshotApp.TreeNode> ReadField_Type_System_Collections_Generic_IReadOnlyList_SnapshotApp_TreeNode_(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
-    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_Type_System_Collections_Generic_IReadOnlyList_SnapshotApp_TreeNode_(ref sub); }
+    { var sub = r.ReadSubReader(); return ReadMessage_Type_System_Collections_Generic_IReadOnlyList_SnapshotApp_TreeNode_(ref sub); }
 
     internal static global::System.Collections.Generic.IReadOnlyList<global::SnapshotApp.TreeNode> ReadMessage_Type_System_Collections_Generic_IReadOnlyList_SnapshotApp_TreeNode_(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)
     {
@@ -664,6 +664,10 @@ message Type_SnapshotApp_TreeNode {
   string name = 1;
   Type_System_Collections_Generic_IReadOnlyList_SnapshotApp_TreeNode_ children = 2;
   optional Type_SnapshotApp_TreeNode parent = 3;
+}
+
+message Type_System_Collections_Generic_IReadOnlyList_SnapshotApp_TreeNode_ {
+  repeated Type_SnapshotApp_TreeNode items = 1;
 }
 
 message CatalogService_TouchRequest {

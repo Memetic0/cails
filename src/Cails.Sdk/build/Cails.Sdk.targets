@@ -37,6 +37,17 @@
     </ItemGroup>
   </Target>
 
+  <Target Name="CailsPreCompileBindingsForFrontend"
+          BeforeTargets="CailsBuildFrontend"
+          Condition="'$(_CailsBindingsPrepass)' != 'true' and '$(CailsEmbedAssets)' == 'true' and '$(CailsAutoBuildFrontend)' == 'true' and '$(CailsSkipFrontendBuild)' != 'true' and '$(CailsFrontendDir)' != '' and Exists('$(CailsFrontendDir)/package.json') and '$(CailsBindingsOutputDir)' != '' and '$(_CailsSdkTaskAssembly)' != '' and Exists('$(_CailsSdkTaskAssembly)')">
+    <PropertyGroup>
+      <_CailsPreBindingsObjDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'cails-bindings-prepass'))</_CailsPreBindingsObjDir>
+    </PropertyGroup>
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="Compile;CailsEmitTypeScriptBindings"
+             Properties="_CailsBindingsPrepass=true;CailsAutoBuildFrontend=false;CailsEmbedAssets=false;IntermediateOutputPath=$(_CailsPreBindingsObjDir)" />
+  </Target>
+
   <Target Name="CailsBuildFrontend"
           BeforeTargets="AssignTargetPaths;SplitResourcesByCulture;PrepareResourceNames;CailsEmbedFrontendAssets"
           Condition="'$(CailsEmbedAssets)' == 'true' and '$(CailsAutoBuildFrontend)' == 'true' and '$(CailsSkipFrontendBuild)' != 'true' and '$(CailsFrontendDir)' != '' and Exists('$(CailsFrontendDir)/package.json')">

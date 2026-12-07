@@ -43,7 +43,11 @@ public sealed class DesktopEventForwarder : IDisposable
         EventHandler<FilesDroppedEventArgs> handler = (_, args) =>
         {
             var payload = new FileDropWirePayload(args.Paths, args.X, args.Y);
-            _ = Task.Run(() => _mediator.PublishToWindowAsync(window.Id, payload, CancellationToken.None));
+            _ = Task.Run(async () =>
+            {
+                try { await _mediator.PublishToWindowAsync(window.Id, payload, CancellationToken.None).ConfigureAwait(false); }
+                catch { /* Prevent unobserved async exceptions on desktop event forward. */ }
+            });
         };
 
         if (_dropHandlers.TryAdd(window.Id, handler))
@@ -65,7 +69,11 @@ public sealed class DesktopEventForwarder : IDisposable
     private void OnThemeChanged(object? sender, ThemeChangedEventArgs e)
     {
         var name = e.Theme == WindowTheme.Dark ? "dark" : "light";
-        _ = Task.Run(() => _mediator.PublishAsync(new ThemeWirePayload(name), CancellationToken.None));
+        _ = Task.Run(async () =>
+        {
+            try { await _mediator.PublishAsync(new ThemeWirePayload(name), CancellationToken.None).ConfigureAwait(false); }
+            catch { /* Prevent unobserved async exceptions on theme event forward. */ }
+        });
     }
 
     /// <inheritdoc />

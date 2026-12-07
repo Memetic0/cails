@@ -105,7 +105,7 @@ internal static class ContractScanner
         {
             if (type.GetAttributes().Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), WellKnownMetadataNames.CailsServiceAttribute, StringComparison.Ordinal)))
             {
-                services.Add(ServiceExtractor.Extract(type, ct));
+                services.Add(ServiceExtractor.Extract(null, type, ct));
             }
 
             if (ExtractError(type) is { } err && seenErrors.Add(err.Code)) { errors.Add(err); }

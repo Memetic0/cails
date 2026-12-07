@@ -31,52 +31,68 @@ internal static unsafe class LinuxWindowCallbacks
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static int OnNavigate(nint userData, byte* uriPtr, int isMainFrame)
     {
-        if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+        try
         {
-            var uriStr = Marshal.PtrToStringUTF8((nint)uriPtr);
-            if (Uri.TryCreate(uriStr, UriKind.Absolute, out var target))
+            if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
             {
-                return win.LinuxWebView.RaiseNavigationStarting(target, isMainFrame != 0) ? 1 : 0;
+                var uriStr = Marshal.PtrToStringUTF8((nint)uriPtr);
+                if (Uri.TryCreate(uriStr, UriKind.Absolute, out var target))
+                {
+                    return win.LinuxWebView.RaiseNavigationStarting(target, isMainFrame != 0) ? 1 : 0;
+                }
             }
-        }
 
-        return 1;
+            return 1;
+        }
+        catch
+        {
+            return 0;
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static int OnClosing(nint userData)
     {
-        if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+        try
         {
-            return win.RaiseClosing() ? 1 : 0;
+            return GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win && win.RaiseClosing() ? 1 : 0;
         }
-
-        return 0;
+        catch
+        {
+            return 0;
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static void OnClosed(nint userData)
     {
-        var handle = GCHandle.FromIntPtr(userData);
-        if (handle.Target is LinuxWindowHandle win)
+        try
         {
-            win.CompleteClosed();
+            var handle = GCHandle.FromIntPtr(userData);
+            try
+            {
+                if (handle.Target is LinuxWindowHandle win) { win.CompleteClosed(); }
+            }
+            finally
+            {
+                if (handle.IsAllocated) { handle.Free(); }
+            }
         }
-
-        handle.Free();
+        catch { /* Never unwind across native GTK frames. */ }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static void OnFileDrop(byte* uriListPtr, double x, double y, nint userData)
     {
-        if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+        try
         {
-            var raw = Marshal.PtrToStringUTF8((nint)uriListPtr) ?? string.Empty;
-            var paths = FileDropUriParser.ParseUriList(raw);
-            if (paths.Count > 0)
+            if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
             {
-                win.RaiseFilesDropped(paths, x, y);
+                var raw = Marshal.PtrToStringUTF8((nint)uriListPtr) ?? string.Empty;
+                var paths = FileDropUriParser.ParseUriList(raw);
+                if (paths.Count > 0) { win.RaiseFilesDropped(paths, x, y); }
             }
         }
+        catch { /* Never unwind across native GTK frames. */ }
     }
 }

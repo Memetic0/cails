@@ -1,7 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
+using Cails.Core.Bridge.Hosting;
 using Cails.Core.DependencyInjection;
 using Cails.Core.Hosting.Types;
 using Cails.Core.Lifecycle;
+using Cails.Core.Security.Types;
 using Cails.Core.Windowing;
 using Cails.Platform.Abstractions.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -127,7 +129,8 @@ public sealed class CailsAppBuilder
         Services.AddSingleton(sp => new WindowManager(
             sp.GetRequiredService<IPlatformHost>(),
             Options.QuitOnLastWindowClosed,
-            Options.DevWindowBoundsFile));
+            Options.DevWindowBoundsFile,
+            sp.GetService<CailsSecurityOptions>()));
         Services.AddSingleton<IWindowManager>(sp => sp.GetRequiredService<WindowManager>());
 
         var serviceProvider = Services.BuildServiceProvider(new ServiceProviderOptions
@@ -135,6 +138,8 @@ public sealed class CailsAppBuilder
             ValidateOnBuild = true,
             ValidateScopes = true,
         });
+
+        _ = serviceProvider.GetService<IBridgeHost>();
 
         var platform = serviceProvider.GetRequiredService<IPlatformHost>();
         var logger = serviceProvider.GetRequiredService<ILogger<CailsApp>>();

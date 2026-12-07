@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <_CailsMacOSStaticArchive>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'native', 'osx', 'libcails_macos.a'))</_CailsMacOSStaticArchive>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true' and Exists('$(_CailsMacOSStaticArchive)') and $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('osx-'))">
+    <DirectPInvoke Include="cails_macos" />
+    <DirectPInvoke Include="__Internal" />
+    <NativeLibrary Include="$(_CailsMacOSStaticArchive)" />
+    <LinkerArg Include="-framework" />
+    <LinkerArg Include="AppKit" />
+    <LinkerArg Include="-framework" />
+    <LinkerArg Include="WebKit" />
+    <LinkerArg Include="-framework" />
+    <LinkerArg Include="Foundation" />
+    <LinkerArg Include="-framework" />
+    <LinkerArg Include="UniformTypeIdentifiers" />
+  </ItemGroup>
+</Project>

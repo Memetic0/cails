@@ -1,3 +1,4 @@
+using Cails.Cli.Manifest;
 using Cails.Cli.Parsing;
 using Cails.Cli.Parsing.Types;
 using Cails.Cli.Scaffolding;
@@ -45,6 +46,13 @@ public sealed class InitCommand : ICliCommand
             : Path.GetFullPath(Path.Combine(options.WorkingDirectory, projectName));
 
         var appId = options.GetValue("id", "identifier");
+        if (!string.IsNullOrWhiteSpace(appId) && !ManifestValidator.IsValidIdentifier(appId))
+        {
+            await stderr.WriteLineAsync(
+                $"Invalid application identifier '{appId}'. Expected a reverse-DNS identifier (e.g., 'com.example.myapp').").ConfigureAwait(false);
+            return 2;
+        }
+
         var cailsRoot = options.GetValue("cails-root") ?? Environment.GetEnvironmentVariable("CAILS_REPO_ROOT");
 
         var scaffoldOptions = new ScaffoldProjectOptions(projectName, outputDir, template, pm, appId, cailsRoot);

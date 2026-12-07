@@ -2,12 +2,16 @@ import { WIRE_FIXED32, WIRE_FIXED64, WIRE_LEN, WIRE_VARINT } from "./proto-write
 
 const textDecoder = new TextDecoder();
 
+const MAX_PROTO_DEPTH = 64;
+
 export class ProtoReader {
   private readonly buf: Uint8Array;
+  private readonly depth: number;
   private offset = 0;
 
-  constructor(buf: Uint8Array) {
+  constructor(buf: Uint8Array, depth = 0) {
     this.buf = buf;
+    this.depth = depth;
   }
 
   public get isAtEnd(): boolean {
@@ -112,11 +116,14 @@ export class ProtoReader {
   }
 
   public readSubReader(): ProtoReader {
+    if (this.depth >= MAX_PROTO_DEPTH) {
+      throw new Error(`Protobuf nesting depth exceeded maximum of ${MAX_PROTO_DEPTH}`);
+    }
     const len = this.readVarint32();
     this.ensure(len);
     const sub = this.buf.subarray(this.offset, this.offset + len);
     this.offset += len;
-    return new ProtoReader(sub);
+    return new ProtoReader(sub, this.depth + 1);
   }
 
   public skipField(wireType: number): void {
@@ -130,7 +137,7 @@ export class ProtoReader {
   }
 
   private ensure(count: number): void {
-    if (this.offset + count > this.buf.length) {
+    if (count < 0 || count > this.buf.length - this.offset) {
       throw new Error(`Truncated Protobuf payload: needed ${count} bytes at ${this.offset}/${this.buf.length}`);
     }
   }

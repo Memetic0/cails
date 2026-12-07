@@ -128,4 +128,37 @@ public sealed class CailsAnalyzerDiagnosticsTests
         Assert.Equal(9, diag.Location.GetLineSpan().StartLinePosition.Line);
         Assert.Contains("ct", diag.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ReportsCails001ForJsonElementJsonDocumentJsonNodeAndObjectInMethodsAndDtoProperties()
+    {
+        const string source = """
+            using System.Text.Json;
+            using System.Text.Json.Nodes;
+            using Cails.Core.Attributes;
+
+            namespace BadJsonApp;
+
+            public sealed class BadDto
+            {
+                public JsonElement Raw { get; set; }
+                public object? Anything { get; set; }
+            }
+
+            [CailsService]
+            public sealed class BadJsonService
+            {
+                public JsonElement ReturnElement() => default;
+                public void TakeDocument(JsonDocument doc) { }
+                public void TakeNode(JsonNode node) { }
+                public void TakeObject(object value) { }
+                public void TakeDto(BadDto dto) { }
+            }
+            """;
+
+        var result = RoslynTestHost.RunGenerator(RoslynTestHost.CreateCompilation(source, "BadJsonApp"));
+        var cails001 = result.Diagnostics.Where(d => d.Id == "CAILS001").ToArray();
+        Assert.True(cails001.Length >= 5, $"Expected >= 5 CAILS001 diagnostics for JsonElement/JsonDocument/JsonNode/object, got {cails001.Length}.");
+        Assert.All(cails001, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+    }
 }

@@ -11,6 +11,7 @@
 
 typedef struct {
     cails_idle_cb cb;
+    cails_idle_cb destroy_cb;
     void* user_data;
 } CailsIdlePayload;
 
@@ -79,10 +80,23 @@ static int32_t constant_time_prefix_match(const char* str, const char token[33])
 static gboolean on_idle_trampoline(gpointer data) {
     CailsIdlePayload* p = (CailsIdlePayload*)data;
     if (p != NULL && p->cb != NULL) {
-        p->cb(p->user_data);
+        void* user_data = p->user_data;
+        p->user_data = NULL;
+        p->cb(user_data);
     }
-    free(p);
     return G_SOURCE_REMOVE;
+}
+
+static void on_idle_destroy(gpointer data) {
+    CailsIdlePayload* p = (CailsIdlePayload*)data;
+    if (p != NULL) {
+        if (p->user_data != NULL && p->destroy_cb != NULL) {
+            void* user_data = p->user_data;
+            p->user_data = NULL;
+            p->destroy_cb(user_data);
+        }
+        free(p);
+    }
 }
 
 static gboolean on_quit_idle(gpointer data) {
@@ -105,14 +119,18 @@ void cails_gtk_quit_loop(void) {
     g_idle_add_full(G_PRIORITY_HIGH_IDLE, on_quit_idle, NULL, NULL);
 }
 
-void cails_gtk_post_idle(cails_idle_cb cb, void* user_data) {
+void cails_gtk_post_idle(cails_idle_cb cb, cails_idle_cb destroy_cb, void* user_data) {
     CailsIdlePayload* p = (CailsIdlePayload*)malloc(sizeof(CailsIdlePayload));
     if (p == NULL) {
+        if (destroy_cb != NULL) {
+            destroy_cb(user_data);
+        }
         return;
     }
     p->cb = cb;
+    p->destroy_cb = destroy_cb;
     p->user_data = user_data;
-    g_idle_add_full(G_PRIORITY_HIGH_IDLE, on_idle_trampoline, p, NULL);
+    g_idle_add_full(G_PRIORITY_HIGH_IDLE, on_idle_trampoline, p, on_idle_destroy);
 }
 
 int32_t cails_gtk_is_dark_theme(void) {
@@ -175,7 +193,6 @@ void* cails_wk_context_create(int32_t enable_sandbox, cails_scheme_cb scheme_cb,
     WebKitSecurityManager* sec = webkit_web_context_get_security_manager(ctx);
     webkit_security_manager_register_uri_scheme_as_secure(sec, "cails");
     webkit_security_manager_register_uri_scheme_as_cors_enabled(sec, "cails");
-    webkit_security_manager_register_uri_scheme_as_local(sec, "cails");
 
     CailsSchemeCtx* sctx = (CailsSchemeCtx*)malloc(sizeof(CailsSchemeCtx));
     if (sctx != NULL) {
@@ -217,7 +234,7 @@ void cails_wk_scheme_finish(
     webkit_uri_scheme_response_set_content_type(resp, content_type != NULL ? content_type : "application/octet-stream");
 
     SoupMessageHeaders* headers = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
-    soup_message_headers_append(headers, "Access-Control-Allow-Origin", "*");
+    soup_message_headers_append(headers, "Access-Control-Allow-Origin", "cails://app");
     soup_message_headers_append(headers, "Accept-Ranges", "bytes");
     if (csp_header != NULL && csp_header[0] != '\0') {
         soup_message_headers_append(headers, "Content-Security-Policy", csp_header);

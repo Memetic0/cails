@@ -31,7 +31,7 @@ internal static class CSharpProtoObjectEmitter
         sb.Append("    }\n\n");
         sb.Append("    internal static ").Append(d.CSharpClosedType).Append(" ReadField_").Append(d.PropName)
           .Append("(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)\n");
-        sb.Append("    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_").Append(d.PropName).Append("(ref sub); }\n\n");
+        sb.Append("    { var sub = r.ReadSubReader(); return ReadMessage_").Append(d.PropName).Append("(ref sub); }\n\n");
         sb.Append("    internal static ").Append(d.CSharpClosedType).Append(" ReadMessage_").Append(d.PropName)
           .Append("(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)\n    {\n");
 
@@ -122,7 +122,7 @@ internal static class CSharpProtoObjectEmitter
         sb.Append("    }\n\n");
         sb.Append("    internal static ").Append(d.CSharpClosedType).Append(" ReadField_").Append(d.PropName)
           .Append("(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)\n");
-        sb.Append("    { var sub = new global::Cails.Core.Bridge.Protobuf.ProtoReader(r.ReadLengthDelimitedSpan()); return ReadMessage_").Append(d.PropName).Append("(ref sub); }\n\n");
+        sb.Append("    { var sub = r.ReadSubReader(); return ReadMessage_").Append(d.PropName).Append("(ref sub); }\n\n");
         sb.Append("    internal static ").Append(d.CSharpClosedType).Append(" ReadMessage_").Append(d.PropName)
           .Append("(ref global::Cails.Core.Bridge.Protobuf.ProtoReader r)\n    {\n");
         sb.Append("        ").Append(d.CSharpClosedType).Append("? res = null;\n        while (r.TryReadTag(out var f, out var wt))\n        {\n            switch (f)\n            {\n");

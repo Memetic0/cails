@@ -63,12 +63,16 @@ public sealed class PackageAndSigningCommandTests
                 stdout, stderr);
 
             Assert.True(rc == 0, $"package dmg failed:\n{stdout}\n{stderr}");
-            var bundleRoot = Path.Combine(tempRoot, "build", "packages", "MacDemo.app", "Contents");
+            var pkgDir = Path.Combine(tempRoot, "build", "packages");
+            var bundleRoot = Path.Combine(pkgDir, "MacDemo.app", "Contents");
             Assert.True(File.Exists(Path.Combine(bundleRoot, "Info.plist")));
             Assert.True(File.Exists(Path.Combine(bundleRoot, "PkgInfo")));
-            Assert.True(File.Exists(Path.Combine(bundleRoot, "entitlements.plist")));
+            Assert.False(File.Exists(Path.Combine(bundleRoot, "entitlements.plist")));
+            Assert.True(File.Exists(Path.Combine(pkgDir, "MacDemo.entitlements.plist")));
             Assert.True(File.Exists(Path.Combine(bundleRoot, "MacOS", "MacDemo")));
-            Assert.True(File.Exists(Path.Combine(bundleRoot, "Resources", "AppIcon.icns")));
+            var icnsPath = Path.Combine(bundleRoot, "Resources", "AppIcon.icns");
+            Assert.True(File.Exists(icnsPath));
+            Assert.True(new FileInfo(icnsPath).Length > 8);
 
             var plist = File.ReadAllText(Path.Combine(bundleRoot, "Info.plist"));
             Assert.Contains("com.cails.mac_demo", plist, StringComparison.Ordinal);
@@ -184,6 +188,76 @@ public sealed class PackageAndSigningCommandTests
         Assert.Contains("[REDACTED]", macResult.RedactedCommands[1], StringComparison.Ordinal);
         Assert.DoesNotContain(appleSecret, macResult.RedactedCommands[1], StringComparison.Ordinal);
         Assert.DoesNotContain(appleSecret, macResult.RedactedOutput, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SigningHookRunnerEnforcesHttpsTimestampDefaultRejectsHttpAndSupportsBase64Certificate()
+    {
+        var base64Env = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CAILS_SIGN_DRY_RUN"] = "1",
+            ["CAILS_WINDOWS_SIGN_CERT_BASE64"] = "U0VDUkVUX1BGWF9CQVNFNjQ=",
+            ["CAILS_WINDOWS_SIGN_PASSWORD"] = "TopSecretWinPass!",
+        };
+
+        var okSign = await SigningHookRunner.ExecuteAsync("/tmp/App.exe", PackageFormat.WindowsPortable, base64Env);
+        Assert.True(okSign.Succeeded);
+        Assert.Single(okSign.RedactedCommands);
+        Assert.Contains("https://timestamp.digicert.com", okSign.RedactedCommands[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("/p ", okSign.RedactedCommands[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("TopSecretWinPass!", okSign.RedactedCommands[0], StringComparison.Ordinal);
+
+        var httpEnv = new Dictionary<string, string?>(base64Env, StringComparer.OrdinalIgnoreCase)
+        {
+            ["CAILS_WINDOWS_TIMESTAMP_URL"] = "http://timestamp.digicert.com",
+        };
+        var badTs = await SigningHookRunner.ExecuteAsync("/tmp/App.exe", PackageFormat.WindowsPortable, httpEnv);
+        Assert.False(badTs.Succeeded);
+        Assert.Equal(2, badTs.ExitCode);
+    }
+
+    [Fact]
+    public async Task WindowsMsixPackagingStagesAppxManifestRejectsUnknownFormatAndReportsFailingPackagerTools()
+    {
+        var tempRoot = CliTestHarness.CreateTempDir("cails-pkg-msix");
+        try
+        {
+            var (app, binPath) = await ScaffoldFakeProjectWithBinaryAsync(tempRoot, "MsixDemo");
+
+            // Unknown format returns clean exit code 2 (not an unhandled exception).
+            var badErr = new StringWriter();
+            var badRc = await app.RunAsync(["package", "--project", tempRoot, "--format", "bogus", "--binary", binPath], new StringWriter(), badErr);
+            Assert.Equal(2, badRc);
+            Assert.Contains("Unknown package format", badErr.ToString(), StringComparison.Ordinal);
+
+            // MSIX format stages AppxManifest.xml + Assets/*.png and returns 0.
+            var msixOut = new StringWriter();
+            var msixErr = new StringWriter();
+            var msixRc = await app.RunAsync(["package", "--project", tempRoot, "--format", "msix", "--version", "1.4.2", "--binary", binPath], msixOut, msixErr);
+            Assert.True(msixRc == 0, $"package msix failed:\n{msixOut}\n{msixErr}");
+
+            var msixDir = Path.Combine(tempRoot, "build", "packages", "msix-demo-msix-x64");
+            var manifestPath = Path.Combine(msixDir, "AppxManifest.xml");
+            Assert.True(File.Exists(manifestPath));
+            Assert.True(File.Exists(Path.Combine(msixDir, "Assets", "StoreLogo.png")));
+            var manifestXml = File.ReadAllText(manifestPath);
+            Assert.Contains("Version=\"1.4.2.0\"", manifestXml, StringComparison.Ordinal);
+            Assert.Contains("com.cails.msix_demo", manifestXml, StringComparison.Ordinal);
+
+            // PackagingToolRunner distinguishes installed failing tool from missing tool.
+            var failResult = PackagingToolRunner.Run(
+                OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh",
+                OperatingSystem.IsWindows() ? ["/d", "/s", "/c", "exit 7"] : ["-c", "echo boom >&2; exit 7"],
+                tempRoot,
+                TimeSpan.FromSeconds(10));
+            Assert.True(failResult.ToolFound);
+            Assert.Equal(7, failResult.ExitCode);
+            Assert.Contains("boom", failResult.StdErr, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CliTestHarness.DeleteDirBestEffort(tempRoot);
+        }
     }
 
     private static async Task<(CliApplication App, string FakeBinaryPath)> ScaffoldFakeProjectWithBinaryAsync(string root, string projectName)

@@ -113,39 +113,34 @@ public sealed class BridgeHost : IBridgeHost
 
     private void HandleIncomingMessage(IWebViewHandle webView, WebViewMessageReceivedEventArgs args)
     {
-        if (!_securityGuard.IsOriginAllowed(args.WindowId, args.SourceOrigin))
-        {
-            return;
-        }
-
-        GrpcEnvelopePayload frame;
         try
         {
-            frame = GrpcEnvelopeCodec.Deserialize(args.MessageJson);
-        }
-        catch (FormatException)
-        {
-            return;
-        }
+            if (!_securityGuard.IsOriginAllowed(args.WindowId, args.SourceOrigin)) { return; }
 
-        if (frame.Kind == GrpcWireKind.Notification && !string.IsNullOrWhiteSpace(frame.Path))
-        {
-            var payloadProto = frame.UnpackMessageBytes();
-            _ = Task.Run(() => _mediator.DispatchFromJavaScriptAsync(
-                args.WindowId,
-                frame.Path,
-                payloadProto,
-                frame.Scope,
-                _shutdownCts.Token));
-            return;
-        }
+            var frame = GrpcEnvelopeCodec.Deserialize(args.MessageJson);
+            var ct = _shutdownCts.Token;
 
-        _ = Task.Run(() => _rpcRouter.HandleFrameAsync(
-            frame,
-            args.WindowId,
-            args.SourceOrigin,
-            webView,
-            _shutdownCts.Token));
+            if (frame.Kind == GrpcWireKind.Notification && !string.IsNullOrWhiteSpace(frame.Path))
+            {
+                var payloadProto = frame.UnpackMessageBytes();
+                _ = Task.Run(async () =>
+                {
+                    try { await _mediator.DispatchFromJavaScriptAsync(args.WindowId, frame.Path, payloadProto, frame.Scope, ct).ConfigureAwait(false); }
+                    catch { /* Prevent unobserved async exceptions on background mediator dispatch. */ }
+                });
+                return;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try { await _rpcRouter.HandleFrameAsync(frame, args.WindowId, args.SourceOrigin, webView, ct).ConfigureAwait(false); }
+                catch { /* Prevent unobserved async exceptions during shutdown or transport teardown. */ }
+            });
+        }
+        catch
+        {
+            // Never let malformed or oversized frames unwind onto the OS WebView UI callback thread.
+        }
     }
 
     /// <inheritdoc />

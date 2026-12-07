@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Security;
 using System.Text;
 using Cails.Cli.Packaging.Types;
 
@@ -13,6 +13,15 @@ public static class WindowsPackager
 
     /// <summary>Packages a Windows executable with DPI manifest and optional NSIS installer script.</summary>
     public static string Package(PackageBuildOptions options)
+    {
+        var (stageDir, stagedExe) = StagePortable(options);
+        return options.Format == PackageFormat.WindowsNsis
+            ? BuildNsisInstaller(options, stagedExe)
+            : stageDir;
+    }
+
+    /// <summary>Stages the Windows executable, <c>PerMonitorV2</c> DPI manifest, and optional icon.</summary>
+    public static (string StageDir, string StagedExePath) StagePortable(PackageBuildOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (!File.Exists(options.BinaryPath))
@@ -37,31 +46,39 @@ public static class WindowsPackager
             File.Copy(options.IconPath, Path.Combine(stageDir, "app.ico"), overwrite: true);
         }
 
-        if (options.Format != PackageFormat.WindowsNsis)
-        {
-            return stageDir;
-        }
+        return (stageDir, stagedExe);
+    }
 
+    /// <summary>Emits the NSIS script and compiles it with <c>makensis</c> when installed, throwing if <c>makensis</c> fails.</summary>
+    public static string BuildNsisInstaller(PackageBuildOptions options, string stagedExePath)
+    {
         var nsiPath = Path.Combine(options.OutputDirectory, $"{options.Slug}-{options.Version}-setup.nsi");
         var installerExe = Path.Combine(options.OutputDirectory, $"{options.Slug}-{options.Version}-{options.Architecture}-setup.exe");
-        File.WriteAllText(nsiPath, GenerateNsisScript(options, stagedExe, installerExe), Utf8NoBom);
+        File.WriteAllText(nsiPath, GenerateNsisScript(options, stagedExePath, installerExe), Utf8NoBom);
 
-        if (TryRunMakensis(nsiPath, options.OutputDirectory) && File.Exists(installerExe))
+        var tool = PackagingToolRunner.Run("makensis", [nsiPath], options.OutputDirectory, TimeSpan.FromMinutes(2));
+        if (tool.ToolFound)
         {
+            if (tool.ExitCode != 0 || tool.TimedOut || !File.Exists(installerExe))
+            {
+                throw new InvalidOperationException(PackagingToolRunner.FormatFailure("makensis", tool));
+            }
+
             return installerExe;
         }
 
         return nsiPath;
     }
 
-    /// <summary>Generates a Windows <c>PerMonitorV2</c> DPI-aware application manifest.</summary>
+    /// <summary>Generates an XML-escaped Windows <c>PerMonitorV2</c> DPI-aware application manifest.</summary>
     public static string GenerateDpiManifest(string applicationId, string version)
     {
-        var fourPart = NormalizeFourPartVersion(version);
+        var fourPart = SecurityElement.Escape(NormalizeFourPartVersion(version)) ?? "0.3.0.0";
+        var safeId = SecurityElement.Escape(applicationId) ?? string.Empty;
         return $$"""
             <?xml version="1.0" encoding="utf-8"?>
             <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-              <assemblyIdentity version="{{fourPart}}" name="{{applicationId}}" />
+              <assemblyIdentity version="{{fourPart}}" name="{{safeId}}" />
               <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
                 <application>
                   <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
@@ -81,12 +98,17 @@ public static class WindowsPackager
     /// <summary>Generates a modern MUI2 NSIS installer script with Start Menu shortcuts and uninstaller registry keys.</summary>
     public static string GenerateNsisScript(PackageBuildOptions options, string stagedExePath, string outputInstallerPath)
     {
-        var exeName = Path.GetFileName(stagedExePath);
+        var name = EscapeNsis(options.ProjectName);
+        var ver = EscapeNsis(options.Version);
+        var appId = EscapeNsis(options.ApplicationId);
+        var exeName = EscapeNsis(Path.GetFileName(stagedExePath));
+        var staged = EscapeNsis(stagedExePath);
+        var outPath = EscapeNsis(outputInstallerPath);
         return $"""
             !include "MUI2.nsh"
-            Name "{options.ProjectName} {options.Version}"
-            OutFile "{outputInstallerPath}"
-            InstallDir "$LOCALAPPDATA\Programs\{options.ProjectName}"
+            Name "{name} {ver}"
+            OutFile "{outPath}"
+            InstallDir "$LOCALAPPDATA\Programs\{name}"
             RequestExecutionLevel user
 
             !insertmacro MUI_PAGE_WELCOME
@@ -97,29 +119,29 @@ public static class WindowsPackager
 
             Section "Install"
               SetOutPath "$INSTDIR"
-              File "{stagedExePath}"
-              File "{stagedExePath}.manifest"
+              File "{staged}"
+              File "{staged}.manifest"
               WriteUninstaller "$INSTDIR\Uninstall.exe"
-              CreateDirectory "$SMPROGRAMS\{options.ProjectName}"
-              CreateShortCut "$SMPROGRAMS\{options.ProjectName}\{options.ProjectName}.lnk" "$INSTDIR\{exeName}"
-              WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{options.ApplicationId}" "DisplayName" "{options.ProjectName}"
-              WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{options.ApplicationId}" "DisplayVersion" "{options.Version}"
-              WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{options.ApplicationId}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
+              CreateDirectory "$SMPROGRAMS\{name}"
+              CreateShortCut "$SMPROGRAMS\{name}\{name}.lnk" "$INSTDIR\{exeName}"
+              WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{appId}" "DisplayName" "{name}"
+              WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{appId}" "DisplayVersion" "{ver}"
+              WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{appId}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
             SectionEnd
 
             Section "Uninstall"
               Delete "$INSTDIR\{exeName}"
               Delete "$INSTDIR\{exeName}.manifest"
               Delete "$INSTDIR\Uninstall.exe"
-              Delete "$SMPROGRAMS\{options.ProjectName}\{options.ProjectName}.lnk"
-              RMDir "$SMPROGRAMS\{options.ProjectName}"
+              Delete "$SMPROGRAMS\{name}\{name}.lnk"
+              RMDir "$SMPROGRAMS\{name}"
               RMDir "$INSTDIR"
-              DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{options.ApplicationId}"
+              DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{appId}"
             SectionEnd
             """;
     }
 
-    private static string NormalizeFourPartVersion(string version)
+    internal static string NormalizeFourPartVersion(string version)
     {
         var core = version.Split('-', '+')[0];
         var parts = core.Split('.', StringSplitOptions.RemoveEmptyEntries);
@@ -133,25 +155,6 @@ public static class WindowsPackager
         };
     }
 
-    private static bool TryRunMakensis(string nsiPath, string workingDir)
-    {
-        try
-        {
-            using var proc = Process.Start(new ProcessStartInfo("makensis", $"\"{nsiPath}\"")
-            {
-                WorkingDirectory = workingDir,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
-            if (proc is null) { return false; }
-            proc.WaitForExit(60_000);
-            return proc.ExitCode == 0;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return false;
-        }
-    }
+    private static string EscapeNsis(string value)
+        => value.Replace('\r', ' ').Replace('\n', ' ').Replace('\0', ' ').Replace("\"", "$\\\"", StringComparison.Ordinal);
 }

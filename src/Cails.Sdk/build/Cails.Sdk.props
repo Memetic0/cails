@@ -5,6 +5,7 @@
     <CailsFrontendDir Condition="'$(CailsFrontendDir)' == '' and Exists('$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), `..`, `..`, `frontend`, `package.json`))')">$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), '..', '..', 'frontend'))</CailsFrontendDir>
     <CailsFrontendDir Condition="'$(CailsFrontendDir)' == '' and Exists('$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), `frontend`, `package.json`))')">$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), 'frontend'))</CailsFrontendDir>
     <CailsFrontendDir Condition="'$(CailsFrontendDir)' == '' and Exists('$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), `frontend`, `dist`))')">$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), 'frontend'))</CailsFrontendDir>
+    <CailsBindingsOutputDir Condition="'$(CailsBindingsOutputDir)' == '' and '$(CailsFrontendDir)' != '' and Exists('$(CailsFrontendDir)/package.json')">$([MSBuild]::NormalizePath($(CailsFrontendDir), 'src', 'bindings'))</CailsBindingsOutputDir>
     <CailsAssetsDir Condition="'$(CailsAssetsDir)' == '' and '$(CailsFrontendDir)' != ''">$([MSBuild]::NormalizePath($(CailsFrontendDir), 'dist'))</CailsAssetsDir>
     <CailsAutoBuildFrontend Condition="'$(CailsAutoBuildFrontend)' == '' and ('$(Configuration)' == 'Release' or '$(_IsPublishing)' == 'true')">true</CailsAutoBuildFrontend>
     <CailsAutoBuildFrontend Condition="'$(CailsAutoBuildFrontend)' == ''">false</CailsAutoBuildFrontend>

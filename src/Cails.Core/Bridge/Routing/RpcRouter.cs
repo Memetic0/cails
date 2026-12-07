@@ -53,7 +53,7 @@ public sealed class RpcRouter : IRpcRouter
 
         if (frame.Kind == GrpcWireKind.Cancel && !string.IsNullOrWhiteSpace(frame.Id))
         {
-            _activeCalls.TryCancel(frame.Id);
+            _activeCalls.TryCancel(windowId, frame.Id);
             return;
         }
 
@@ -72,20 +72,20 @@ public sealed class RpcRouter : IRpcRouter
             return;
         }
 
-        using var tracking = _activeCalls.Track(callId, windowId, hostToken);
-        await using var scope = _rootServices.CreateAsyncScope();
-
-        var context = new CallContext(callId, windowId, origin, scope.ServiceProvider, tracking.Token);
-        var requestProto = frame.UnpackMessageBytes();
-
-        if (invoker.IsStreaming || frame.Kind == GrpcWireKind.ServerStreamCall)
-        {
-            await _streamDispatcher.DispatchAsync(invoker, requestProto, context, webView).ConfigureAwait(false);
-            return;
-        }
-
         try
         {
+            using var tracking = _activeCalls.Track(callId, windowId, hostToken);
+            await using var scope = _rootServices.CreateAsyncScope();
+
+            var context = new CallContext(callId, windowId, origin, scope.ServiceProvider, tracking.Token);
+            var requestProto = frame.UnpackMessageBytes();
+
+            if (invoker.IsStreaming || frame.Kind == GrpcWireKind.ServerStreamCall)
+            {
+                await _streamDispatcher.DispatchAsync(invoker, requestProto, context, webView).ConfigureAwait(false);
+                return;
+            }
+
             var resultProto = await invoker.InvokeAsync(requestProto, context).ConfigureAwait(false);
             await SafePostAsync(webView, GrpcEnvelopePayload.CreateUnaryReply(callId, resultProto.Span)).ConfigureAwait(false);
         }

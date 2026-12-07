@@ -6,7 +6,7 @@ namespace Cails.Generators.Analysis;
 
 internal static class ServiceExtractor
 {
-    public static ServiceModel Extract(INamedTypeSymbol serviceSymbol, CancellationToken ct)
+    public static ServiceModel Extract(Compilation? compilation, INamedTypeSymbol serviceSymbol, CancellationToken ct)
     {
         var fullType = serviceSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var serviceName = GetServiceName(serviceSymbol);
@@ -32,11 +32,11 @@ internal static class ServiceExtractor
             var exposedName = GetMethodExposedName(method);
             if (!seenExposedNames.Add(exposedName))
             {
-                diagnostics.Add(DiagnosticReportInfo.FromLocation("CAILS002", method.Locations.FirstOrDefault(), exposedName, serviceName));
+                DiagnosticReportInfo.TryAdd(diagnostics, compilation, "CAILS002", method.Locations.FirstOrDefault(), [exposedName, serviceName], ct);
                 continue;
             }
 
-            var extracted = MethodSignatureExtractor.Extract(method, serviceName, exposedName, collector, stjCollector, diagnostics);
+            var extracted = MethodSignatureExtractor.Extract(compilation, method, serviceName, exposedName, collector, stjCollector, diagnostics, ct);
             if (extracted is not null)
             {
                 methods.Add(extracted);

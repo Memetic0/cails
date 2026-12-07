@@ -148,7 +148,8 @@ internal static unsafe class WindowsWndProcRouter
         }
         catch { /* Never unwind managed exceptions across native Win32 WndProc boundaries. */ }
 
-        return User32Interop.DefWindowProcW(hwnd, msg, wParam, lParam);
+        try { return User32Interop.DefWindowProcW(hwnd, msg, wParam, lParam); }
+        catch { return 0; }
     }
 
     private static void DispatchDroppedFiles(WindowsWindowHandle win, nint hDrop)

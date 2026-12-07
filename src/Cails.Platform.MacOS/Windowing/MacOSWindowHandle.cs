@@ -37,7 +37,8 @@ public sealed unsafe class MacOSWindowHandle : IWindowHandle
                 options.Title, options.Width, options.Height,
                 options.Resizable ? 1 : 0, options.Frameless ? 1 : 0, options.AlwaysOnTop ? 1 : 0,
                 options.Transparent ? 1 : 0, options.EnableDevTools ? 1 : 0,
-                &MacOSWindowCallbacks.OnSchemeRequest, &MacOSWindowCallbacks.OnJsMessage,
+                &MacOSWindowCallbacks.OnSchemeRequest, &MacOSWindowCallbacks.OnSchemeStop,
+                &MacOSWindowCallbacks.OnJsMessage,
                 &MacOSWindowCallbacks.OnNavigate, &MacOSWindowCallbacks.OnClosing,
                 &MacOSWindowCallbacks.OnClosed, GCHandle.ToIntPtr(_selfHandle));
             _webView.AttachNativeHandle(_nativeHandle);
@@ -69,6 +70,7 @@ public sealed unsafe class MacOSWindowHandle : IWindowHandle
     public IWebViewHandle WebView => _webView;
 
     internal MacOSWebViewHandle MacWebView => _webView;
+    internal nint NativeHandle => _nativeHandle;
 
     /// <inheritdoc />
     public event EventHandler<WindowClosingEventArgs>? Closing;

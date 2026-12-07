@@ -9,13 +9,15 @@ namespace Cails.Assets.Blobs;
 /// Thread-safe in-memory <see cref="IBlobStore"/> with 128-bit cryptographic tokens, memory budget enforcement,
 /// TTL expiration via <see cref="TimeProvider"/>, and optional single-use eviction.
 /// </summary>
-public sealed class BlobStore : IBlobStore
+public sealed class BlobStore : IBlobStore, IDisposable
 {
     private readonly BlobStoreOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, StoredBlobEntry> _entries = new(StringComparer.Ordinal);
     private readonly Lock _budgetLock = new();
+    private readonly ITimer? _cleanupTimer;
     private long _currentTotalBytes;
+    private int _disposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BlobStore"/> class.
@@ -26,6 +28,14 @@ public sealed class BlobStore : IBlobStore
     {
         _options = options ?? new BlobStoreOptions();
         _timeProvider = timeProvider ?? TimeProvider.System;
+        if (_options.CleanupInterval > TimeSpan.Zero)
+        {
+            _cleanupTimer = _timeProvider.CreateTimer(
+                static state => ((BlobStore)state!).PurgeExpired(),
+                this,
+                _options.CleanupInterval,
+                _options.CleanupInterval);
+        }
     }
 
     /// <inheritdoc />
@@ -65,6 +75,26 @@ public sealed class BlobStore : IBlobStore
 
         var prefix = _options.RoutePrefix.EndsWith('/') ? _options.RoutePrefix : _options.RoutePrefix + "/";
         return new BlobTicketPayload(token, prefix + token, data.Length, contentType, expiresAt);
+    }
+
+    /// <inheritdoc />
+    public bool TryPeek(string token, out AssetEntry? entry)
+    {
+        if (string.IsNullOrWhiteSpace(token) || !_entries.TryGetValue(token, out var stored))
+        {
+            entry = null;
+            return false;
+        }
+
+        if (_timeProvider.GetUtcNow() >= stored.ExpiresAt)
+        {
+            RemoveAndAccount(token);
+            entry = null;
+            return false;
+        }
+
+        entry = new AssetEntry(stored.Data, stored.ContentType);
+        return true;
     }
 
     /// <inheritdoc />
@@ -114,6 +144,15 @@ public sealed class BlobStore : IBlobStore
         }
 
         return purged;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            _cleanupTimer?.Dispose();
+        }
     }
 
     private bool RemoveAndAccount(string token)

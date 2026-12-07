@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,36 +14,49 @@ internal static class CompilationApiFingerprinter
 {
     private static readonly ConditionalWeakTable<SyntaxTree, string> TreeStamps = new();
     private static readonly ConditionalWeakTable<Compilation, string> CompilationStamps = new();
-    private static readonly ConcurrentDictionary<string, ServiceModel> ServiceCache = new(StringComparer.Ordinal);
+    private static readonly ConditionalWeakTable<SyntaxTree, ConcurrentDictionary<string, ServiceModel>> TreeServices = new();
 
-    public static ServiceModel GetOrExtractService(Compilation compilation, INamedTypeSymbol serviceSymbol, CancellationToken ct)
+    public static ServiceModel GetOrExtractService(
+        Compilation compilation,
+        SyntaxTree targetTree,
+        INamedTypeSymbol serviceSymbol,
+        CancellationToken ct)
     {
+        if (serviceSymbol.DeclaringSyntaxReferences.Length != 1)
+        {
+            return ServiceExtractor.Extract(compilation, serviceSymbol, ct);
+        }
+
         var compStamp = GetCompilationStamp(compilation, ct);
         var key = compStamp + "|" + serviceSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        if (ServiceCache.TryGetValue(key, out var cached))
+        var perTree = TreeServices.GetValue(targetTree, static _ => new ConcurrentDictionary<string, ServiceModel>(StringComparer.Ordinal));
+        if (perTree.TryGetValue(key, out var cached))
         {
             return cached;
         }
 
-        var extracted = ServiceExtractor.Extract(serviceSymbol, ct);
-        if (ServiceCache.Count > 2048)
-        {
-            ServiceCache.Clear();
-        }
-
-        ServiceCache[key] = extracted;
+        var extracted = ServiceExtractor.Extract(compilation, serviceSymbol, ct);
+        if (perTree.Count > 64) { perTree.Clear(); }
+        perTree[key] = extracted;
         return extracted;
     }
 
     private static string GetCompilationStamp(Compilation compilation, CancellationToken ct)
     {
-        if (CompilationStamps.TryGetValue(compilation, out var existing))
-        {
-            return existing;
-        }
+        if (CompilationStamps.TryGetValue(compilation, out var existing)) { return existing; }
 
         var sb = new StringBuilder(1024);
-        sb.Append(compilation.AssemblyName ?? string.Empty).Append('\n');
+        sb.Append(compilation.AssemblyName ?? string.Empty).Append('|')
+          .Append(compilation.References.Count().ToString(CultureInfo.InvariantCulture)).Append('\n');
+        foreach (var kv in compilation.Options.SpecificDiagnosticOptions)
+        {
+            if (kv.Key.StartsWith("CAILS", StringComparison.Ordinal))
+            {
+                sb.Append(kv.Key).Append('=').Append((int)kv.Value).Append(';');
+            }
+        }
+
+        sb.Append('\n');
         foreach (var tree in compilation.SyntaxTrees)
         {
             ct.ThrowIfCancellationRequested();
@@ -56,10 +70,7 @@ internal static class CompilationApiFingerprinter
 
     private static string GetTreeStamp(SyntaxTree tree, CancellationToken ct)
     {
-        if (TreeStamps.TryGetValue(tree, out var existing))
-        {
-            return existing;
-        }
+        if (TreeStamps.TryGetValue(tree, out var existing)) { return existing; }
 
         var root = tree.GetRoot(ct);
         var sb = new StringBuilder(512);
@@ -95,21 +106,9 @@ internal static class CompilationApiFingerprinter
 
             var childNode = child.AsNode();
             if (childNode is null) { continue; }
-
             if (childNode is BlockSyntax or ArrowExpressionClauseSyntax && node is MethodDeclarationSyntax)
             {
-                // Preserve CAILS003 blocking-call detection while ignoring non-signature method body edits.
-                var hasBlocking = false;
-                foreach (var tk in childNode.DescendantTokens())
-                {
-                    if (tk.Text is "Sleep" or "Wait" or "Result" or "GetResult")
-                    {
-                        hasBlocking = true;
-                        break;
-                    }
-                }
-
-                sb.Append(hasBlocking ? "{B}" : "{}");
+                sb.Append("{}");
                 continue;
             }
 
@@ -124,7 +123,7 @@ internal static class CompilationApiFingerprinter
         var sb = new StringBuilder(32);
         for (var i = 0; i < 16; i++)
         {
-            sb.Append(bytes[i].ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+            sb.Append(bytes[i].ToString("x2", CultureInfo.InvariantCulture));
         }
 
         return sb.ToString();

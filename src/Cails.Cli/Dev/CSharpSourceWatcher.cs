@@ -58,7 +58,8 @@ public sealed class CSharpSourceWatcher : IDisposable
                 || string.Equals(seg, "node_modules", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(seg, ".git", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(seg, ".cails", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(seg, "build", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(seg, "build", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(seg, "artifacts", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }

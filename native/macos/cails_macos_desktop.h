@@ -39,6 +39,7 @@ void* cails_macos_menu_add_item(
 void cails_macos_menu_add_submenu(void* parent_menu, const char* title, void* child_menu);
 void cails_macos_menu_set_app_menu(void* main_menu);
 void cails_macos_menu_popup(void* menu, void* window_handle, int32_t x, int32_t y);
+void cails_macos_menu_destroy(void* menu);
 void cails_macos_menu_item_set_enabled(void* item, int32_t enabled);
 void cails_macos_menu_item_set_checked(void* item, int32_t checked);
 

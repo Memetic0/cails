@@ -9,15 +9,17 @@ namespace Cails.Core.Bridge.Protobuf;
 /// </summary>
 public ref struct ProtoReader
 {
+    /// <summary>Maximum permitted submessage nesting depth.</summary>
+    public const int DefaultMaxDepth = 64;
+
     private readonly ReadOnlySpan<byte> _data;
+    private readonly int _depth;
     private int _offset;
 
     /// <summary>Initializes a new <see cref="ProtoReader"/> over the supplied wire bytes.</summary>
-    public ProtoReader(ReadOnlySpan<byte> data)
-    {
-        _data = data;
-        _offset = 0;
-    }
+    public ProtoReader(ReadOnlySpan<byte> data) : this(data, 0) { }
+
+    private ProtoReader(ReadOnlySpan<byte> data, int depth) { _data = data; _depth = depth; _offset = 0; }
 
     /// <summary>Gets a value indicating whether all bytes have been consumed.</summary>
     public readonly bool IsAtEnd => _offset >= _data.Length;
@@ -35,11 +37,7 @@ public ref struct ProtoReader
         var tag = ReadVarint32();
         fieldNumber = (int)(tag >> 3);
         wireType = (ProtoWireType)(tag & 0x07);
-        if (fieldNumber <= 0)
-        {
-            throw new FormatException($"Invalid Protobuf field number {fieldNumber}.");
-        }
-
+        if (fieldNumber <= 0) { throw new FormatException($"Invalid Protobuf field number {fieldNumber}."); }
         return true;
     }
 
@@ -53,18 +51,12 @@ public ref struct ProtoReader
         var shift = 0;
         while (shift < 64)
         {
-            if (_offset >= _data.Length)
-            {
-                throw new FormatException("Truncated Protobuf varint.");
-            }
+            if (_offset >= _data.Length) { throw new FormatException("Truncated Protobuf varint."); }
 
             var b = _data[_offset++];
+            if (shift == 63 && b > 0x01) { throw new FormatException("Malformed 64-bit Protobuf varint."); }
             result |= (ulong)(b & 0x7F) << shift;
-            if ((b & 0x80) == 0)
-            {
-                return result;
-            }
-
+            if ((b & 0x80) == 0) { return result; }
             shift += 7;
         }
 
@@ -120,11 +112,7 @@ public ref struct ProtoReader
     public ReadOnlySpan<byte> ReadLengthDelimitedSpan()
     {
         var len = (int)ReadVarint32();
-        if (len < 0)
-        {
-            throw new FormatException($"Negative Protobuf length {len}.");
-        }
-
+        if (len < 0) { throw new FormatException($"Negative Protobuf length {len}."); }
         EnsureRemaining(len);
         var slice = _data.Slice(_offset, len);
         _offset += len;
@@ -155,9 +143,16 @@ public ref struct ProtoReader
         }
     }
 
+    /// <summary>Reads a nested submessage reader while enforcing <see cref="DefaultMaxDepth"/>.</summary>
+    public ProtoReader ReadSubReader()
+    {
+        if (_depth >= DefaultMaxDepth) { throw new FormatException($"Protobuf nesting depth exceeded maximum of {DefaultMaxDepth}."); }
+        return new ProtoReader(ReadLengthDelimitedSpan(), _depth + 1);
+    }
+
     private readonly void EnsureRemaining(int count)
     {
-        if (count < 0 || _offset + count > _data.Length)
+        if ((uint)count > (uint)(_data.Length - _offset))
         {
             throw new FormatException($"Truncated Protobuf payload: needed {count} bytes at offset {_offset} of {_data.Length}.");
         }

@@ -25,4 +25,7 @@ public enum PackageFormat
 
     /// <summary>Linux freedesktop <c>.AppDir</c> / AppImage layout with <c>AppRun</c> launcher.</summary>
     LinuxAppImage = 6,
+
+    /// <summary>Windows MSIX package layout (<c>AppxManifest.xml</c>) and compiled <c>.msix</c> archive when <c>makeappx</c> is installed.</summary>
+    WindowsMsix = 7,
 }

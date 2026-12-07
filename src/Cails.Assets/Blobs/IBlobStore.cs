@@ -28,6 +28,13 @@ public interface IBlobStore
         TimeSpan? ttl = null);
 
     /// <summary>
+    /// Attempts to inspect a stored blob by its token without consuming <c>consumeOnce</c> entries.
+    /// </summary>
+    /// <param name="token">128-bit hex token.</param>
+    /// <param name="entry">Matching asset entry when found and unexpired.</param>
+    bool TryPeek(string token, out AssetEntry? entry);
+
+    /// <summary>
     /// Attempts to retrieve a stored blob by its token, evicting it if expired or marked <c>consumeOnce</c>.
     /// </summary>
     /// <param name="token">128-bit hex token.</param>

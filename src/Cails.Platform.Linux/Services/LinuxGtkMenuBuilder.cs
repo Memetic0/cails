@@ -77,9 +77,10 @@ internal sealed class LinuxGtkMenuBuilder
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnMenuActivated(nint userData)
     {
-        if (GCHandle.FromIntPtr(userData).Target is Action callback)
+        try
         {
-            callback();
+            if (GCHandle.FromIntPtr(userData).Target is Action callback) { callback(); }
         }
+        catch { /* Never unwind across native GTK frames. */ }
     }
 }

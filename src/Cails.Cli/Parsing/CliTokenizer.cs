@@ -15,7 +15,7 @@ public static class CliTokenizer
         "p", "project",
         "o", "output",
         "c", "configuration",
-        "rid", "runtime",
+        "r", "rid", "runtime",
         "port",
         "id", "identifier",
         "cails-root",

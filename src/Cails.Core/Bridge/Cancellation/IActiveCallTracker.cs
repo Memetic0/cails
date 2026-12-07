@@ -14,9 +14,10 @@ public interface IActiveCallTracker
     /// <param name="hostToken">Optional host-wide cancellation token.</param>
     ActiveCallRegistration Track(string callId, string windowId, CancellationToken hostToken = default);
 
-    /// <summary>Attempts to cancel a tracked in-flight call by correlation ID.</summary>
+    /// <summary>Attempts to cancel a tracked in-flight call scoped to <paramref name="windowId"/> and <paramref name="callId"/>.</summary>
+    /// <param name="windowId">Owning window ID.</param>
     /// <param name="callId">Correlation ID to cancel.</param>
-    bool TryCancel(string callId);
+    bool TryCancel(string windowId, string callId);
 
     /// <summary>Cancels all tracked calls and streams owned by <paramref name="windowId"/>.</summary>
     /// <param name="windowId">Closed window ID.</param>

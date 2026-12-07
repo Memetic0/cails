@@ -13,4 +13,7 @@ public sealed class BlobStoreOptions
 
     /// <summary>Gets or sets the URL path prefix handled by <see cref="BlobAssetMiddleware"/>.</summary>
     public string RoutePrefix { get; set; } = "/__blob/";
+
+    /// <summary>Gets or sets the periodic background expiration sweep interval (set to <see cref="TimeSpan.Zero"/> to disable).</summary>
+    public TimeSpan CleanupInterval { get; set; } = TimeSpan.FromSeconds(30);
 }

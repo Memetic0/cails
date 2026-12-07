@@ -52,6 +52,34 @@ public sealed class SupervisedProcessHandle : IAsyncDisposable
         }
     }
 
+    /// <summary>Gets a value indicating whether the supervisor explicitly requested termination of this process.</summary>
+    public bool WasStoppedBySupervisor => Volatile.Read(ref _stopped) != 0;
+
+    /// <summary>Gets the process exit code once exited, or <see langword="null"/> if still running.</summary>
+    public int? ExitCode
+    {
+        get
+        {
+            try { return _process.HasExited ? _process.ExitCode : null; }
+            catch (InvalidOperationException) { return null; }
+        }
+    }
+
+    /// <summary>Waits asynchronously until the underlying process exits or <paramref name="ct"/> is cancelled.</summary>
+    public async Task WaitForExitAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                await _process.WaitForExitAsync(ct).ConfigureAwait(false);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
     /// <summary>Gets recent captured stdout/stderr output for failure diagnostics.</summary>
     public string GetRecentOutput()
     {

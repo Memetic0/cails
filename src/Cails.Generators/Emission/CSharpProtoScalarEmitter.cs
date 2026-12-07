@@ -45,7 +45,7 @@ internal static class CSharpProtoScalarEmitter
     }
 
     public static bool IsRefScalar(string conv)
-        => conv is "StringConverter" or "ByteArrayConverter" or "UriConverter" or "ObjectConverter";
+        => conv is "StringConverter" or "ByteArrayConverter" or "UriConverter";
 
     public static string BuildScalarWriteStmt(string conv) => conv switch
     {
@@ -95,6 +95,6 @@ internal static class CSharpProtoScalarEmitter
         "UriConverter" => "return new global::System.Uri(r.ReadString(), global::System.UriKind.RelativeOrAbsolute);",
         "Int128Converter" => "return global::System.Int128.Parse(r.ReadString(), global::System.Globalization.CultureInfo.InvariantCulture);",
         "UInt128Converter" => "return global::System.UInt128.Parse(r.ReadString(), global::System.Globalization.CultureInfo.InvariantCulture);",
-        _ => "return (" + cs + ")(object)r.ReadString();",
+        _ => $"throw new global::System.NotSupportedException(\"Unsupported scalar Protobuf reader for '{cs}'.\");",
     };
 }

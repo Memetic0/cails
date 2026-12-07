@@ -57,7 +57,7 @@ public sealed class DevIncrementalCompiler
             return false;
         }
 
-        OutputAssemblyPath = LocateBuiltAssembly();
+        OutputAssemblyPath = await LocateBuiltAssemblyAsync(ct).ConfigureAwait(false);
         RoslynProjectBindingsGenerator.Generate(_csprojPath, _bindingsOutDir, OutputDirectory, ct);
         return File.Exists(OutputAssemblyPath);
     }
@@ -77,7 +77,7 @@ public sealed class DevIncrementalCompiler
             return (false, null, null);
         }
 
-        OutputAssemblyPath = LocateBuiltAssembly();
+        OutputAssemblyPath = await LocateBuiltAssemblyAsync(ct).ConfigureAwait(false);
         RoslynProjectBindingsGenerator.Generate(_csprojPath, _bindingsOutDir, OutputDirectory, ct);
         return (true, null, null);
     }
@@ -121,12 +121,7 @@ public sealed class DevIncrementalCompiler
 
     private async Task<bool> RunDotNetBuildAsync(bool restore, bool noDependencies, TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
-        var nugetCfg = Environment.GetEnvironmentVariable("CAILS_NUGET_CONFIG");
-        var restoreFlag = restore ? string.Empty : " --no-restore";
-        var depFlag = noDependencies ? " --no-dependencies" : string.Empty;
-        var cfgFlag = restore && !string.IsNullOrWhiteSpace(nugetCfg) && File.Exists(nugetCfg) ? $" --configfile \"{nugetCfg}\"" : string.Empty;
-
-        var psi = new ProcessStartInfo("dotnet", $"build \"{_csprojPath}\" -c Debug{restoreFlag}{depFlag}{cfgFlag} -v:q -nologo")
+        var psi = new ProcessStartInfo("dotnet")
         {
             WorkingDirectory = _projectDir,
             RedirectStandardOutput = true,
@@ -134,6 +129,21 @@ public sealed class DevIncrementalCompiler
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        psi.ArgumentList.Add("build");
+        psi.ArgumentList.Add(_csprojPath);
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add("Debug");
+        if (!restore) { psi.ArgumentList.Add("--no-restore"); }
+        if (noDependencies) { psi.ArgumentList.Add("--no-dependencies"); }
+        var nugetCfg = Environment.GetEnvironmentVariable("CAILS_NUGET_CONFIG");
+        if (restore && !string.IsNullOrWhiteSpace(nugetCfg) && File.Exists(nugetCfg))
+        {
+            psi.ArgumentList.Add("--configfile");
+            psi.ArgumentList.Add(nugetCfg);
+        }
+
+        psi.ArgumentList.Add("-v:q");
+        psi.ArgumentList.Add("-nologo");
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch dotnet build.");
         var outTask = proc.StandardOutput.ReadToEndAsync(ct);
@@ -150,15 +160,7 @@ public sealed class DevIncrementalCompiler
         return proc.ExitCode == 0;
     }
 
-    private string LocateBuiltAssembly()
-    {
-        var standard = Path.Combine(_projectDir, "bin", "Debug", "net10.0", $"{_assemblyName}.dll");
-        if (File.Exists(standard)) { return standard; }
-
-        var binDir = Path.Combine(_projectDir, "bin");
-        if (!Directory.Exists(binDir)) { return standard; }
-        return Directory.EnumerateFiles(binDir, $"{_assemblyName}.dll", SearchOption.AllDirectories)
-            .OrderByDescending(File.GetLastWriteTimeUtc)
-            .FirstOrDefault() ?? standard;
-    }
+    /// <summary>Resolves the built Debug assembly path via MSBuild <c>TargetPath</c>, supporting <c>UseArtifactsOutput</c>.</summary>
+    public Task<string> LocateBuiltAssemblyAsync(CancellationToken ct = default)
+        => MsBuildTargetPathResolver.ResolveAsync(_csprojPath, _projectDir, _assemblyName, ct);
 }

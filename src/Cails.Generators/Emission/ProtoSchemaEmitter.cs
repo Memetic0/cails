@@ -18,13 +18,12 @@ internal static class ProtoSchemaEmitter
 
         foreach (var d in descriptors.Values)
         {
-            if (d.Kind == StjTypeKind.Object)
+            switch (d.Kind)
             {
-                EmitMessage(sb, d, descriptors);
-            }
-            else if (d.Kind == StjTypeKind.PolymorphicUnion)
-            {
-                EmitOneOfMessage(sb, d);
+                case StjTypeKind.Object: EmitMessage(sb, d, descriptors); break;
+                case StjTypeKind.PolymorphicUnion: EmitOneOfMessage(sb, d); break;
+                case StjTypeKind.Collection: EmitCollectionMessage(sb, d, descriptors); break;
+                case StjTypeKind.StringDictionary: EmitDictionaryMessage(sb, d, descriptors); break;
             }
         }
 
@@ -42,14 +41,26 @@ internal static class ProtoSchemaEmitter
         foreach (var p in d.Props)
         {
             var isOpt = p.CSharpType.EndsWith("?", StringComparison.Ordinal);
-            var protoType = MapProtoType(p.TypePropName, descs, out var isRepeated);
-            var prefix = isRepeated ? "repeated " : (isOpt ? "optional " : string.Empty);
+            var protoType = MapProtoType(p.TypePropName, descs);
+            var prefix = isOpt ? "optional " : string.Empty;
             sb.Append("  ").Append(prefix).Append(protoType).Append(' ')
               .Append(NamingConventions.ToCamelCase(p.CSharpName)).Append(" = ")
               .Append(p.FieldTag.ToString(CultureInfo.InvariantCulture)).Append(";\n");
         }
 
         sb.Append("}\n\n");
+    }
+
+    private static void EmitCollectionMessage(StringBuilder sb, StjTypeDescriptorModel d, SortedDictionary<string, StjTypeDescriptorModel> descs)
+    {
+        var elemType = MapProtoType(d.InnerTypePropName, descs);
+        sb.Append("message ").Append(d.PropName).Append(" {\n  repeated ").Append(elemType).Append(" items = 1;\n}\n\n");
+    }
+
+    private static void EmitDictionaryMessage(StringBuilder sb, StjTypeDescriptorModel d, SortedDictionary<string, StjTypeDescriptorModel> descs)
+    {
+        var valType = MapProtoType(d.InnerTypePropName, descs);
+        sb.Append("message ").Append(d.PropName).Append(" {\n  map<string, ").Append(valType).Append("> entries = 1;\n}\n\n");
     }
 
     private static void EmitOneOfMessage(StringBuilder sb, StjTypeDescriptorModel d)
@@ -76,7 +87,7 @@ internal static class ProtoSchemaEmitter
             foreach (var p in m.Parameters)
             {
                 if (p.SpecialKind != SpecialParamKind.None) { continue; }
-                var protoType = MapProtoType(p.Type.JsonTypePropertyName, descs, out _);
+                var protoType = MapProtoType(p.Type.JsonTypePropertyName, descs);
                 var opt = p.HasDefault || p.Type.IsNullable ? "optional " : string.Empty;
                 sb.Append("  ").Append(opt).Append(protoType).Append(' ').Append(p.TsName)
                   .Append(" = ").Append(p.FieldTag.ToString(CultureInfo.InvariantCulture)).Append(";\n");
@@ -86,7 +97,7 @@ internal static class ProtoSchemaEmitter
             sb.Append("message ").Append(resName).Append(" {\n");
             if (m.ReturnType is not null)
             {
-                var protoType = MapProtoType(m.ReturnType.JsonTypePropertyName, descs, out _);
+                var protoType = MapProtoType(m.ReturnType.JsonTypePropertyName, descs);
                 var opt = m.ReturnType.IsNullable ? "optional " : string.Empty;
                 sb.Append("  ").Append(opt).Append(protoType).Append(" value = 1;\n");
             }
@@ -107,13 +118,12 @@ internal static class ProtoSchemaEmitter
         sb.Append("}\n\n");
     }
 
-    private static string MapProtoType(string propName, SortedDictionary<string, StjTypeDescriptorModel> descs, out bool isRepeated)
+    private static string MapProtoType(string propName, SortedDictionary<string, StjTypeDescriptorModel> descs)
     {
-        isRepeated = false;
         if (!descs.TryGetValue(propName, out var d)) { return "bytes"; }
         return d.Kind switch
         {
-            StjTypeKind.NullableValue => MapProtoType(d.InnerTypePropName, descs, out isRepeated),
+            StjTypeKind.NullableValue => MapProtoType(d.InnerTypePropName, descs),
             StjTypeKind.EnumNumeric => "sint32",
             StjTypeKind.EnumString => "string",
             StjTypeKind.Object or StjTypeKind.PolymorphicUnion or StjTypeKind.Collection or StjTypeKind.StringDictionary => d.PropName,
@@ -135,12 +145,22 @@ internal static class ProtoSchemaEmitter
 
     private static string SanitizePackage(string asm)
     {
-        var sb = new StringBuilder(asm.Length);
-        foreach (var ch in asm)
+        var segments = asm.Split(['.'], StringSplitOptions.RemoveEmptyEntries);
+        var parts = new List<string>(segments.Length);
+        foreach (var seg in segments)
         {
-            sb.Append(char.IsLetterOrDigit(ch) || ch == '.' ? char.ToLowerInvariant(ch) : '_');
+            var sb = new StringBuilder(seg.Length);
+            foreach (var ch in seg)
+            {
+                var isAscii = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+                sb.Append(isAscii ? char.ToLowerInvariant(ch) : '_');
+            }
+
+            if (sb.Length == 0) { continue; }
+            if (sb[0] >= '0' && sb[0] <= '9') { sb.Insert(0, '_'); }
+            parts.Add(sb.ToString());
         }
 
-        return sb.Length > 0 ? sb.ToString() : "cails.app";
+        return parts.Count > 0 ? string.Join(".", parts) : "cails.app";
     }
 }

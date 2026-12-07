@@ -84,7 +84,6 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
         _dispatcher.VerifyAccess();
-
         var win = new LinuxWindowHandle(_dispatcher, _wkContext, windowId, options);
         _windows[windowId] = win;
         _menus.AttachToWindow(win);
@@ -109,15 +108,8 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
         {
             var args = new BeforeQuitEventArgs();
             BeforeQuit?.Invoke(this, args);
-            if (!args.Cancel)
-            {
-                foreach (var win in _windows.Values.ToArray()) { win.Close(); }
-                LinuxGtkInterop.QuitLoop();
-            }
-            else
-            {
-                Volatile.Write(ref _shutdownRequested, 0);
-            }
+            if (!args.Cancel) { foreach (var win in _windows.Values.ToArray()) { win.Close(); } LinuxGtkInterop.QuitLoop(); }
+            else { Volatile.Write(ref _shutdownRequested, 0); }
         });
     }
 
@@ -155,19 +147,24 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnSchemeRequest(nint schemeReq, byte* methodPtr, byte* uriPtr, nint userData)
     {
-        if (GCHandle.FromIntPtr(userData).Target is not LinuxPlatformHost host)
+        try
         {
-            LinuxSchemeRequestBridge.FinishRaw(schemeReq, 500, "text/plain", Encoding.UTF8.GetBytes("Host disposed"), null, null);
-            return;
-        }
+            if (GCHandle.FromIntPtr(userData).Target is not LinuxPlatformHost host)
+            {
+                LinuxSchemeRequestBridge.FinishRaw(schemeReq, 500, "text/plain", Encoding.UTF8.GetBytes("Host disposed"), null, null);
+                return;
+            }
 
-        LinuxSchemeRequestBridge.Dispatch(schemeReq, methodPtr, uriPtr, host._windows.Values.FirstOrDefault(), host._dispatcher);
+            LinuxSchemeRequestBridge.Dispatch(schemeReq, methodPtr, uriPtr, host._windows.Values.FirstOrDefault(), host._dispatcher);
+        }
+        catch { LinuxSchemeRequestBridge.TryFinishFault(schemeReq); }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnThemeChanged(int isDark, nint userData)
     {
-        if (GCHandle.FromIntPtr(userData).Target is LinuxPlatformHost host) { host.NotifyThemeChanged(isDark != 0 ? WindowTheme.Dark : WindowTheme.Light); }
+        try { if (GCHandle.FromIntPtr(userData).Target is LinuxPlatformHost host) { host.NotifyThemeChanged(isDark != 0 ? WindowTheme.Dark : WindowTheme.Light); } }
+        catch { /* Never unwind across native GTK frames. */ }
     }
 
     /// <inheritdoc />

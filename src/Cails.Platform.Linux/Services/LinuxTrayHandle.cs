@@ -116,9 +116,10 @@ public sealed class LinuxTrayHandle : ITrayHandle
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnTrayClicked(nint userData)
     {
-        if (GCHandle.FromIntPtr(userData).Target is LinuxTrayHandle handle)
+        try
         {
-            handle.RaiseClicked();
+            if (GCHandle.FromIntPtr(userData).Target is LinuxTrayHandle handle) { handle.RaiseClicked(); }
         }
+        catch { /* Never unwind across native GLib/D-Bus frames. */ }
     }
 }

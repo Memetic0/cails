@@ -1,8 +1,10 @@
 #include "cails_macos_desktop.h"
+#include "cails_macos.h"
 
 #ifdef __APPLE__
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <string.h>
 
 @interface CailsMenuTarget : NSObject
@@ -109,8 +111,16 @@ void cails_macos_menu_set_app_menu(void* main_menu) {
 void cails_macos_menu_popup(void* menu_ptr, void* window_handle, int32_t x, int32_t y) {
     if (menu_ptr == NULL) { return; }
     NSMenu* menu = (__bridge NSMenu*)menu_ptr;
-    NSView* view = window_handle != NULL ? ((__bridge NSWindow*)window_handle).contentView : nil;
+    void* nsWinPtr = cails_mac_window_get_nswindow(window_handle);
+    NSView* view = nsWinPtr != NULL ? ((__bridge NSWindow*)nsWinPtr).contentView : nil;
     [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(x, y) inView:view];
+}
+
+void cails_macos_menu_destroy(void* menu_ptr) {
+    if (menu_ptr != NULL) {
+        NSMenu* released = (__bridge_transfer NSMenu*)menu_ptr;
+        (void)released;
+    }
 }
 
 void cails_macos_menu_item_set_enabled(void* item_ptr, int32_t enabled) {
@@ -135,6 +145,21 @@ static int32_t cails_copy_utf8(NSString* str, char* out_buf, int32_t out_buf_len
     return len;
 }
 
+static void cails_apply_allowed_extensions(NSSavePanel* panel, const char* extensions_csv) {
+    if (extensions_csv == NULL || extensions_csv[0] == '\0') { return; }
+    NSArray<NSString*>* parts = [cails_nsstr(extensions_csv) componentsSeparatedByString:@","];
+    NSMutableArray<UTType*>* types = [NSMutableArray array];
+    for (NSString* raw in parts) {
+        NSString* ext = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (ext.length == 0 || [ext isEqualToString:@"*"]) { continue; }
+        UTType* ut = [UTType typeWithFilenameExtension:ext];
+        if (ut != nil) { [types addObject:ut]; }
+    }
+    if (types.count > 0) {
+        panel.allowedContentTypes = types;
+    }
+}
+
 int32_t cails_macos_dialog_open(
     void* owner_window,
     const char* title,
@@ -144,7 +169,6 @@ int32_t cails_macos_dialog_open(
     const char* extensions_csv,
     char* out_buf,
     int32_t out_buf_len) {
-    (void)owner_window;
     NSOpenPanel* panel = [NSOpenPanel openPanel];
     if (title != NULL && title[0] != '\0') { panel.title = cails_nsstr(title); }
     if (default_dir != NULL && default_dir[0] != '\0') {
@@ -153,7 +177,9 @@ int32_t cails_macos_dialog_open(
     panel.allowsMultipleSelection = allow_multiple != 0;
     panel.canChooseDirectories = select_directories != 0;
     panel.canChooseFiles = select_directories == 0;
-    (void)extensions_csv;
+    cails_apply_allowed_extensions(panel, extensions_csv);
+    void* nsWinPtr = cails_mac_window_get_nswindow(owner_window);
+    if (nsWinPtr != NULL) { [(__bridge NSWindow*)nsWinPtr makeKeyAndOrderFront:nil]; }
     if ([panel runModal] != NSModalResponseOK) { return 0; }
 
     NSMutableArray<NSString*>* paths = [NSMutableArray array];
@@ -169,14 +195,15 @@ int32_t cails_macos_dialog_save(
     const char* extensions_csv,
     char* out_buf,
     int32_t out_buf_len) {
-    (void)owner_window;
-    (void)extensions_csv;
     NSSavePanel* panel = [NSSavePanel savePanel];
     if (title != NULL && title[0] != '\0') { panel.title = cails_nsstr(title); }
     if (default_dir != NULL && default_dir[0] != '\0') {
         panel.directoryURL = [NSURL fileURLWithPath:cails_nsstr(default_dir)];
     }
     if (default_name != NULL && default_name[0] != '\0') { panel.nameFieldStringValue = cails_nsstr(default_name); }
+    cails_apply_allowed_extensions(panel, extensions_csv);
+    void* nsWinPtr = cails_mac_window_get_nswindow(owner_window);
+    if (nsWinPtr != NULL) { [(__bridge NSWindow*)nsWinPtr makeKeyAndOrderFront:nil]; }
     if ([panel runModal] != NSModalResponseOK || panel.URL == nil) { return 0; }
     return cails_copy_utf8(panel.URL.path, out_buf, out_buf_len);
 }
@@ -187,7 +214,8 @@ int32_t cails_macos_dialog_message(
     const char* message,
     int32_t kind,
     int32_t buttons) {
-    (void)owner_window;
+    void* nsWinPtr = cails_mac_window_get_nswindow(owner_window);
+    if (nsWinPtr != NULL) { [(__bridge NSWindow*)nsWinPtr makeKeyAndOrderFront:nil]; }
     NSAlert* alert = [[NSAlert alloc] init];
     alert.messageText = cails_nsstr(title);
     alert.informativeText = cails_nsstr(message);

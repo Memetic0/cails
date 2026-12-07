@@ -90,8 +90,9 @@ public sealed class ProcessSupervisorAndDevOrchestratorTests(ITestOutputHelper o
                 initOut, initErr);
             Assert.True(initRc == 0, $"init failed: {initErr}");
 
-            // Write a lightweight Bun HTTP server mimicking Vite HMR on the allocated {port} so cails dev tests run in <3s.
+            // Write a lightweight HTTP server mimicking Vite HMR on the allocated {port} so cails dev tests run in <3s offline.
             var frontendDir = Path.Combine(tempRoot, "frontend");
+            Directory.CreateDirectory(Path.Combine(frontendDir, "node_modules"));
             var devServerScript = Path.Combine(frontendDir, "mock-hmr-server.mjs");
             File.WriteAllText(devServerScript, """
                 import http from "node:http";

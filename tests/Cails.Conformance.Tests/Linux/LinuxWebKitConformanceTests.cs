@@ -291,6 +291,111 @@ public sealed class LinuxWebKitConformanceTests(ITestOutputHelper output)
         Assert.Equal(0, Volatile.Read(ref secretPingCalls));
     }
 
+    [Fact]
+    public async Task LiveLinuxWebKit2GtkBlocksSandboxedNullOriginCorsAndSurvivesDispatcherPostException()
+    {
+        if (!OperatingSystem.IsLinux()) { return; }
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+        {
+            output.WriteLine("Skipping live GTK/WebKit2GTK CORS & dispatcher fault test: neither DISPLAY nor WAYLAND_DISPLAY is set.");
+            return;
+        }
+
+        var corsReportTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dispatcherRecovered = false;
+
+        var indexHtml = """
+            <!doctype html>
+            <html><body>
+            <script>
+              window.addEventListener('message', async (ev) => {
+                const { ProtoWriter } = window.__cails;
+                const payload = new ProtoWriter().writeStringField(1, JSON.stringify(ev.data)).finish();
+                await window.__cails.unary('/Conformance/CorsReport', payload, () => true);
+              });
+              const frame = document.createElement('iframe');
+              frame.setAttribute('sandbox', 'allow-scripts');
+              frame.src = '/sandboxed-cors.html';
+              document.body.appendChild(frame);
+            </script>
+            </body></html>
+            """;
+
+        var sandboxedHtml = """
+            <!doctype html>
+            <html><body>
+            <script>
+              (async () => {
+                try {
+                  const res = await fetch('cails://app/secret.txt');
+                  const txt = await res.text();
+                  parent.postMessage({ blocked: false, status: res.status, body: txt }, '*');
+                } catch (err) {
+                  parent.postMessage({ blocked: true, error: String(err) }, '*');
+                }
+              })();
+            </script>
+            </body></html>
+            """;
+
+        var assets = new Cails.Assets.Providers.InMemoryAssetProvider(new Dictionary<string, Cails.Assets.Providers.Types.AssetEntry>
+        {
+            ["/index.html"] = new(System.Text.Encoding.UTF8.GetBytes(indexHtml), "text/html; charset=utf-8", "e1", false),
+            ["/sandboxed-cors.html"] = new(System.Text.Encoding.UTF8.GetBytes(sandboxedHtml), "text/html; charset=utf-8", "e3", false),
+            ["/secret.txt"] = new("TOP_SECRET_ASSET"u8.ToArray(), "text/plain; charset=utf-8", "e2", false),
+        });
+
+        var builder = CailsApp.CreateBuilder();
+        builder.UsePlatform(new LinuxPlatformHost());
+        builder.Services.AddCailsBridge(
+            assets,
+            configureAssets: opts => opts.ContentSecurityPolicy =
+                "default-src 'self' cails:; script-src 'self' 'unsafe-inline' cails:; frame-src 'self' cails:;");
+        await using var app = builder.Build();
+
+        var registry = app.Services.GetRequiredService<IServiceInvokerRegistry>();
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("Conformance", "CorsReport", (req, _) =>
+        {
+            corsReportTcs.TrySetResult(DesktopProtoCodecs.DecodeString(req.Span));
+            return ValueTask.FromResult<ReadOnlyMemory<byte>>(DesktopProtoCodecs.EncodeBool(true));
+        }));
+
+        app.OnReady(async ct =>
+        {
+            // Posting a throwing delegate to LinuxUiDispatcher must NOT crash the GTK loop via UnmanagedCallersOnly unwind.
+            app.Dispatcher.Post(() => throw new InvalidOperationException("Simulated UI callback fault"));
+            dispatcherRecovered = await app.Dispatcher.InvokeAsync(() => true, ct).ConfigureAwait(false);
+
+            _ = await app.Windows.CreateMainAsync(new WindowOptions("CORS Isolation")
+            {
+                Width = 420,
+                Height = 320,
+                InitialUri = new Uri("cails://app/index.html"),
+            }, "cors-main", ct).ConfigureAwait(false);
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+            try
+            {
+                _ = await corsReportTcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                app.Quit(0);
+            }
+        });
+
+        using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var exitCode = await app.RunAsync(runCts.Token);
+
+        Assert.Equal(0, exitCode);
+        Assert.True(dispatcherRecovered, "LinuxUiDispatcher did not survive a throwing Post callback.");
+        Assert.True(corsReportTcs.Task.IsCompletedSuccessfully, "Sandboxed CORS report did not arrive.");
+        using var doc = JsonDocument.Parse(await corsReportTcs.Task);
+        Assert.True(doc.RootElement.GetProperty("blocked").GetBoolean(), $"Sandboxed null-origin fetch must be blocked: {doc.RootElement}");
+    }
+
     private static async IAsyncEnumerable<ReadOnlyMemory<byte>> ProduceRangeAsync(
         int count,
         [EnumeratorCancellation] CancellationToken ct)

@@ -9,10 +9,13 @@ namespace Cails.Assets.Blobs;
 public sealed class BlobAssetMiddleware : IAssetMiddleware
 {
     private readonly IBlobStore _blobStore;
-    private static readonly IReadOnlyDictionary<string, string> NoCacheHeaders =
+    private static readonly IReadOnlyDictionary<string, string> HardenedBlobHeaders =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Cache-Control"] = "no-store",
+            ["X-Content-Type-Options"] = "nosniff",
+            ["Content-Security-Policy"] = "sandbox; default-src 'none'",
+            ["Cross-Origin-Resource-Policy"] = "same-origin",
         };
 
     /// <summary>
@@ -37,16 +40,37 @@ public sealed class BlobAssetMiddleware : IAssetMiddleware
             return nextHandler(request, ct);
         }
 
-        var token = path[prefix.Length..];
-        if (string.IsNullOrWhiteSpace(token) || token.Contains('/') || !_blobStore.TryTake(token, out var entry) || entry is null)
+        if (request.TryGetHeader("Sec-Fetch-Site", out var fetchSite)
+            && string.Equals(fetchSite, "cross-site", StringComparison.OrdinalIgnoreCase))
         {
-            return ValueTask.FromResult(AssetResponse.Status(404, "Blob Not Found"));
+            return ValueTask.FromResult(AssetResponse.Status(403, "Cross-Site Blob Access Forbidden", HardenedBlobHeaders));
+        }
+
+        var isGet = string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase);
+        var isHead = string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase);
+        if (!isGet && !isHead)
+        {
+            return ValueTask.FromResult(AssetResponse.Status(405, "Method Not Allowed", HardenedBlobHeaders));
+        }
+
+        var token = path[prefix.Length..];
+        if (string.IsNullOrWhiteSpace(token) || token.Contains('/'))
+        {
+            return ValueTask.FromResult(AssetResponse.Status(404, "Blob Not Found", HardenedBlobHeaders));
+        }
+
+        var found = isHead
+            ? _blobStore.TryPeek(token, out var entry)
+            : _blobStore.TryTake(token, out entry);
+        if (!found || entry is null)
+        {
+            return ValueTask.FromResult(AssetResponse.Status(404, "Blob Not Found", HardenedBlobHeaders));
         }
 
         return ValueTask.FromResult(new AssetResponse(
             200,
             entry.ContentType ?? "application/octet-stream",
-            entry.Content,
-            NoCacheHeaders));
+            isHead ? ReadOnlyMemory<byte>.Empty : entry.Content,
+            HardenedBlobHeaders));
     }
 }

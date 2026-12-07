@@ -11,8 +11,12 @@ internal static class ScalarTypeMapper
         if (type.TypeKind is TypeKind.Dynamic or TypeKind.Delegate or TypeKind.Error) { return true; }
         if (type.IsRefLikeType) { return true; }
         if (type is ITypeParameterSymbol && !allowTypeParameters) { return true; }
-        if (type.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr) { return true; }
-        return globalName is "global::System.IO.Stream" or "global::System.Threading.Thread";
+        if (type.SpecialType is SpecialType.System_Object or SpecialType.System_IntPtr or SpecialType.System_UIntPtr) { return true; }
+        return globalName is "global::System.IO.Stream"
+            or "global::System.Threading.Thread"
+            or "global::System.Text.Json.JsonElement"
+            or "global::System.Text.Json.JsonDocument"
+            || globalName.StartsWith("global::System.Text.Json.Nodes.", StringComparison.Ordinal);
     }
 
     public static bool TryMapByteBuffer(ITypeSymbol core, string csType, bool isNullable, out TypeUsageModel? model)
@@ -61,13 +65,11 @@ internal static class ScalarTypeMapper
                 or SpecialType.System_Double or SpecialType.System_Decimal => "number",
             SpecialType.System_Int64 or SpecialType.System_UInt64 => int64AsString ? "string" : "number",
             SpecialType.System_DateTime => "string",
-            SpecialType.System_Object => "unknown",
             _ => csCore switch
             {
                 "global::System.DateTimeOffset" or "global::System.DateOnly" or "global::System.TimeOnly"
                     or "global::System.TimeSpan" or "global::System.Guid" or "global::System.Uri"
                     or "global::System.Int128" or "global::System.UInt128" => "string",
-                "global::System.Text.Json.JsonElement" => "unknown",
                 _ => null,
             },
         };
@@ -111,7 +113,6 @@ internal static class ScalarTypeMapper
         SpecialType.System_Double => "DoubleConverter",
         SpecialType.System_Decimal => "DecimalConverter",
         SpecialType.System_DateTime => "DateTimeConverter",
-        SpecialType.System_Object => "ObjectConverter",
         _ => csClosed switch
         {
             "global::System.DateTimeOffset" => "DateTimeOffsetConverter",
@@ -122,7 +123,6 @@ internal static class ScalarTypeMapper
             "global::System.Uri" => "UriConverter",
             "global::System.Int128" => "Int128Converter",
             "global::System.UInt128" => "UInt128Converter",
-            "global::System.Text.Json.JsonElement" => "JsonElementConverter",
             _ => null,
         },
     };

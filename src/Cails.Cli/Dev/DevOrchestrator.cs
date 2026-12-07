@@ -8,8 +8,8 @@ using Cails.Cli.Processes.Types;
 namespace Cails.Cli.Dev;
 
 /// <summary>
-/// Coordinates <c>cails dev</c>: frontend HMR server startup + readiness probe, initial C# build,
-/// live debounced C# file watching, atomic TypeScript binding sync, and bounds-preserving host restarts.
+/// Coordinates <c>cails dev</c>: initial C# build + binding sync, optional frontend dependency install,
+/// frontend HMR startup + readiness probe, live debounced C# watching, and bounds-preserving host restarts.
 /// </summary>
 public sealed class DevOrchestrator
 {
@@ -34,7 +34,7 @@ public sealed class DevOrchestrator
     /// <summary>Gets the number of times the C# host has been started (initial launch + live reloads).</summary>
     public int HostLaunchCount { get; private set; }
 
-    /// <summary>Runs the dev workflow until <paramref name="ct"/> is cancelled.</summary>
+    /// <summary>Runs the dev workflow until the host exits, the frontend server fails, or <paramref name="ct"/> is cancelled.</summary>
     public async Task<int> RunAsync(TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(stdout);
@@ -49,10 +49,30 @@ public sealed class DevOrchestrator
             ? Path.Combine(projectRoot, ".cails", "dev-window-bounds.json")
             : Path.GetFullPath(_options.WindowBoundsFilePath);
 
+        // 1. Build backend and emit fresh TypeScript bindings BEFORE booting the frontend bundler/dev server.
+        var compiler = new DevIncrementalCompiler(csprojPath, bindingsOut);
+        if (!await compiler.InitialBuildAsync(stdout, stderr, ct).ConfigureAwait(false))
+        {
+            await stderr.WriteLineAsync("Initial backend build failed.").ConfigureAwait(false);
+            return 1;
+        }
+
+        // 2. Install frontend dependencies automatically on first run when node_modules is missing.
+        var nodeModules = Path.Combine(frontendDir, "node_modules");
+        if (!Directory.Exists(nodeModules) && !string.IsNullOrWhiteSpace(manifest.Frontend.InstallCommand))
+        {
+            await stdout.WriteLineAsync($"Installing frontend dependencies ({manifest.Frontend.InstallCommand}) ...").ConfigureAwait(false);
+            var installCode = await DevSessionMonitor.RunShellCommandAsync(manifest.Frontend.InstallCommand, frontendDir, stdout, stderr, ct).ConfigureAwait(false);
+            if (installCode != 0)
+            {
+                await stderr.WriteLineAsync($"Frontend dependency install failed with exit code {installCode}.").ConfigureAwait(false);
+                return installCode;
+            }
+        }
+
         var port = _options.Port ?? EphemeralPortAllocator.AllocateLoopbackPort();
         var devUri = new Uri($"http://127.0.0.1:{port}");
         ActiveDevServerUri = devUri;
-
         var devCmd = manifest.Frontend.DevCommand.Replace("{port}", port.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
         await using var supervisor = new ProcessTreeSupervisor(_options.RegisterOsSignals);
@@ -62,48 +82,35 @@ public sealed class DevOrchestrator
         await DevServerReadinessProbe.WaitUntilReadyAsync(devUri, frontendHandle, _options.ServerReadinessTimeout, ct).ConfigureAwait(false);
         await stdout.WriteLineAsync($"Frontend dev server ready at {devUri}.").ConfigureAwait(false);
 
-        var compiler = new DevIncrementalCompiler(csprojPath, bindingsOut);
-        if (!await compiler.InitialBuildAsync(stdout, stderr, ct).ConfigureAwait(false))
-        {
-            await stderr.WriteLineAsync("Initial backend build failed.").ConfigureAwait(false);
-            return 1;
-        }
-
-        SupervisedProcessHandle? hostHandle = LaunchHost(supervisor, compiler, devUri, boundsFile, stdout, stderr);
+        var initialHost = LaunchHost(supervisor, compiler, devUri, boundsFile, stdout, stderr);
         HostLaunchCount++;
+        var monitor = new DevSessionMonitor(initialHost);
 
         using var reloadGate = new SemaphoreSlim(1, 1);
         var projectDir = Path.GetDirectoryName(csprojPath) ?? projectRoot;
         using var watcher = new CSharpSourceWatcher(projectDir, _options.WatchDebounce, projectChanged =>
         {
-            _ = HandleSourceChangeAsync(reloadGate, projectChanged, supervisor, compiler, devUri, boundsFile, () => hostHandle, h => hostHandle = h, stdout, stderr, ct);
+            _ = HandleSourceChangeAsync(reloadGate, projectChanged, supervisor, compiler, devUri, boundsFile, monitor, stdout, stderr, ct);
         });
         watcher.Start();
 
+        int exitCode;
         try
         {
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+            exitCode = await monitor.WaitUntilSessionEndsAsync(frontendHandle, stderr, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
+            exitCode = 0;
         }
 
         await supervisor.StopAllAsync(CancellationToken.None).ConfigureAwait(false);
-        return 0;
+        return exitCode;
     }
 
     private async Task HandleSourceChangeAsync(
-        SemaphoreSlim reloadGate,
-        bool projectFileChanged,
-        ProcessTreeSupervisor supervisor,
-        DevIncrementalCompiler compiler,
-        Uri devUri,
-        string boundsFile,
-        Func<SupervisedProcessHandle?> getHost,
-        Action<SupervisedProcessHandle?> setHost,
-        TextWriter stdout,
-        TextWriter stderr,
-        CancellationToken ct)
+        SemaphoreSlim reloadGate, bool projectFileChanged, ProcessTreeSupervisor supervisor, DevIncrementalCompiler compiler,
+        Uri devUri, string boundsFile, DevSessionMonitor monitor, TextWriter stdout, TextWriter stderr, CancellationToken ct)
     {
         if (ct.IsCancellationRequested) { return; }
 
@@ -118,54 +125,37 @@ public sealed class DevOrchestrator
                 return;
             }
 
-            await supervisor.StopAsync(getHost(), ct).ConfigureAwait(false);
+            await supervisor.StopAsync(monitor.CurrentHost, ct).ConfigureAwait(false);
             compiler.CommitInProcessArtifacts(peBytes, pdbBytes);
             var restarted = LaunchHost(supervisor, compiler, devUri, boundsFile, stdout, stderr);
-            setHost(restarted);
+            monitor.UpdateHost(restarted);
             HostLaunchCount++;
             sw.Stop();
             await stdout.WriteLineAsync($"Reloaded bindings & restarted backend host in {sw.ElapsedMilliseconds} ms.").ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            await stderr.WriteLineAsync($"Live reload error: {ex.Message}").ConfigureAwait(false);
-        }
-        finally
-        {
-            reloadGate.Release();
-        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { await stderr.WriteLineAsync($"Live reload error: {ex.Message}").ConfigureAwait(false); }
+        finally { reloadGate.Release(); }
     }
 
     private SupervisedProcessHandle LaunchHost(
-        ProcessTreeSupervisor supervisor,
-        DevIncrementalCompiler compiler,
-        Uri devUri,
-        string boundsFile,
-        TextWriter stdout,
-        TextWriter stderr)
+        ProcessTreeSupervisor supervisor, DevIncrementalCompiler compiler, Uri devUri, string boundsFile, TextWriter stdout, TextWriter stderr)
     {
         var env = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["CAILS_DEV_URL"] = devUri.ToString().TrimEnd('/'),
             ["CAILS_DEV_BOUNDS_FILE"] = boundsFile,
         };
-
         if (_options.ExtraHostEnvironment is not null)
         {
-            foreach (var (k, v) in _options.ExtraHostEnvironment)
-            {
-                env[k] = v;
-            }
+            foreach (var (k, v) in _options.ExtraHostEnvironment) { env[k] = v; }
         }
 
         return supervisor.Start(new SupervisedProcessOptions
         {
             Label = "backend",
             FileName = "dotnet",
-            Arguments = $"\"{compiler.OutputAssemblyPath}\"",
+            ArgumentList = [compiler.OutputAssemblyPath],
             WorkingDirectory = compiler.OutputDirectory,
             EnvironmentVariables = env,
             StandardOutput = stdout,
