@@ -81,14 +81,23 @@ internal static class CSharpProtoObjectEmitter
             }
         }
 
-        sb.Append("        var obj = new ").Append(d.CSharpClosedType).Append('(').Append(string.Join(", ", ctorArgs)).Append(");\n");
+        var initAssignments = new List<string>();
+        var postSetIndices = new List<int>();
         for (var i = 0; i < d.Props.Length; i++)
         {
-            if (d.Props[i].IsSettable)
-            {
-                var idx = i.ToString(CultureInfo.InvariantCulture);
-                sb.Append("        if (h").Append(idx).Append(") { obj.").Append(d.Props[i].CSharpName).Append(" = p").Append(idx).Append("; }\n");
-            }
+            var p = d.Props[i];
+            if (!p.MatchedByCtor && (p.IsInitOnly || p.IsRequired)) { initAssignments.Add($"{p.CSharpName} = p{i.ToString(CultureInfo.InvariantCulture)}"); }
+            else if (p.IsSettable) { postSetIndices.Add(i); }
+        }
+
+        sb.Append("        var obj = new ").Append(d.CSharpClosedType).Append('(').Append(string.Join(", ", ctorArgs)).Append(')');
+        if (initAssignments.Count > 0) { sb.Append(" { ").Append(string.Join(", ", initAssignments)).Append(" }"); }
+        sb.Append(";\n");
+
+        foreach (var i in postSetIndices)
+        {
+            var idx = i.ToString(CultureInfo.InvariantCulture);
+            sb.Append("        if (h").Append(idx).Append(") { obj.").Append(d.Props[i].CSharpName).Append(" = p").Append(idx).Append("; }\n");
         }
 
         sb.Append("        return obj;\n    }\n\n");
@@ -144,6 +153,7 @@ internal static class CSharpProtoObjectEmitter
             if (desc.Kind == StjTypeKind.StringDictionary) { return $"new global::System.Collections.Generic.Dictionary<string, {desc.InnerCSharpType}>()"; }
             if (desc.ScalarConverterProp == "StringConverter") { return "string.Empty"; }
             if (desc.ScalarConverterProp == "ByteArrayConverter") { return "global::System.Array.Empty<byte>()"; }
+            if (desc.ScalarConverterProp == "ReadOnlyMemoryByteConverter") { return "global::System.ReadOnlyMemory<byte>.Empty"; }
         }
 
         return "default!";

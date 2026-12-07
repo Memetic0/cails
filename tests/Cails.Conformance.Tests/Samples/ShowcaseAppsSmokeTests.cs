@@ -40,6 +40,48 @@ public sealed class ShowcaseAppsSmokeTests
         Assert.Contains("embeddedAssets=True", stdout, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task SystemMonitorRunsOnRealLinuxDesktopHostWithoutImmediateExit()
+    {
+        if (!OperatingSystem.IsLinux()) { return; }
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+        {
+            return;
+        }
+
+        var repoRoot = FindRepoRoot();
+        var configFolder = File.Exists(Path.Combine(repoRoot, "artifacts", "bin", "SystemMonitor", "release", "SystemMonitor.dll"))
+            ? "release"
+            : "debug";
+        var dllPath = Path.Combine(repoRoot, "artifacts", "bin", "SystemMonitor", configFolder, "SystemMonitor.dll");
+        Assert.True(File.Exists(dllPath), $"Expected compiled SystemMonitor assembly at '{dllPath}'.");
+
+        var psi = new ProcessStartInfo("dotnet", $"\"{dllPath}\"")
+        {
+            WorkingDirectory = Path.GetTempPath(),
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to launch '{dllPath}'.");
+        try
+        {
+            await Task.Delay(700);
+            Assert.False(proc.HasExited, $"SystemMonitor exited prematurely with code {(proc.HasExited ? proc.ExitCode : -1)} instead of staying open on real desktop host.");
+        }
+        finally
+        {
+            if (!proc.HasExited)
+            {
+                proc.Kill(entireProcessTree: true);
+                await proc.WaitForExitAsync();
+            }
+        }
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

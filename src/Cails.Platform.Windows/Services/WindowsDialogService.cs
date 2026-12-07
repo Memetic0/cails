@@ -2,6 +2,7 @@ using Cails.Platform.Abstractions.Dialogs;
 using Cails.Platform.Abstractions.Dialogs.Types;
 using Cails.Platform.Abstractions.Windowing;
 using Cails.Platform.Windows.Dialogs;
+using Cails.Platform.Windows.Dispatching;
 using Cails.Platform.Windows.Interop;
 using Cails.Platform.Windows.Windowing;
 
@@ -12,6 +13,19 @@ namespace Cails.Platform.Windows.Services;
 /// </summary>
 public sealed class WindowsDialogService : IDialogService
 {
+    private readonly WindowsUiDispatcher? _dispatcher;
+
+    /// <summary>Initializes a new instance of the <see cref="WindowsDialogService"/> class.</summary>
+    public WindowsDialogService()
+        : this(null)
+    {
+    }
+
+    internal WindowsDialogService(WindowsUiDispatcher? dispatcher)
+    {
+        _dispatcher = dispatcher;
+    }
+
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<string>> OpenFileAsync(
         OpenFileDialogOptions options,
@@ -20,9 +34,17 @@ public sealed class WindowsDialogService : IDialogService
     {
         ArgumentNullException.ThrowIfNull(options);
         ct.ThrowIfCancellationRequested();
-        _ = WindowsDialogSpecMapper.ToOpenDialogFlags(options);
-        _ = WindowsDialogSpecMapper.ToFilterSpecs(options.Filters);
-        return ValueTask.FromResult<IReadOnlyList<string>>([]);
+        var hwnd = owner is WindowsWindowHandle w ? w.NativeHandle : 0;
+        if (!OperatingSystem.IsWindows())
+        {
+            _ = WindowsDialogSpecMapper.ToOpenDialogFlags(options);
+            _ = WindowsDialogSpecMapper.ToFilterSpecs(options.Filters);
+            return ValueTask.FromResult<IReadOnlyList<string>>([]);
+        }
+
+        return _dispatcher is not null
+            ? _dispatcher.InvokeAsync(() => Win32ComFileDialog.ShowOpen(options, hwnd), ct)
+            : ValueTask.FromResult(Win32ComFileDialog.ShowOpen(options, hwnd));
     }
 
     /// <inheritdoc />
@@ -33,9 +55,17 @@ public sealed class WindowsDialogService : IDialogService
     {
         ArgumentNullException.ThrowIfNull(options);
         ct.ThrowIfCancellationRequested();
-        _ = WindowsDialogSpecMapper.ToSaveDialogFlags(options);
-        _ = WindowsDialogSpecMapper.ToFilterSpecs(options.Filters);
-        return ValueTask.FromResult<string?>(null);
+        var hwnd = owner is WindowsWindowHandle w ? w.NativeHandle : 0;
+        if (!OperatingSystem.IsWindows())
+        {
+            _ = WindowsDialogSpecMapper.ToSaveDialogFlags(options);
+            _ = WindowsDialogSpecMapper.ToFilterSpecs(options.Filters);
+            return ValueTask.FromResult<string?>(null);
+        }
+
+        return _dispatcher is not null
+            ? _dispatcher.InvokeAsync(() => Win32ComFileDialog.ShowSave(options, hwnd), ct)
+            : ValueTask.FromResult(Win32ComFileDialog.ShowSave(options, hwnd));
     }
 
     /// <inheritdoc />
@@ -53,7 +83,8 @@ public sealed class WindowsDialogService : IDialogService
         }
 
         var hwnd = owner is WindowsWindowHandle w ? w.NativeHandle : 0;
-        var res = Win32DialogInterop.MessageBoxW(hwnd, options.Message, options.Title, flags);
-        return ValueTask.FromResult(res is Win32DialogInterop.IdOk or Win32DialogInterop.IdYes);
+        return _dispatcher is not null
+            ? _dispatcher.InvokeAsync(() => Win32DialogInterop.MessageBoxW(hwnd, options.Message, options.Title, flags) is Win32DialogInterop.IdOk or Win32DialogInterop.IdYes, ct)
+            : ValueTask.FromResult(Win32DialogInterop.MessageBoxW(hwnd, options.Message, options.Title, flags) is Win32DialogInterop.IdOk or Win32DialogInterop.IdYes);
     }
 }

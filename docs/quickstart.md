@@ -30,7 +30,31 @@ cails dev
 
 ## Minimal Host Wiring
 
-Add the all-in-one `Cails` NuGet metapackage (`<PackageReference Include="Cails" />`) to wire `Cails.Core`, `Cails.Assets`, platform backends, `Cails.Generators`, and `Cails.Sdk` MSBuild asset embedding in one reference:
+Add the all-in-one `Cails` NuGet metapackage (`<PackageReference Include="Cails" Version="0.3.0" />`) to wire `Cails.Core`, `Cails.Assets`, platform backends, `Cails.Generators`, and `Cails.Sdk` MSBuild asset embedding in one reference.
+
+In desktop applications, call `builder.UseDefaultPlatform()` from `Cails.Hosting` to bind the native OS WebView host (`WindowsPlatformHost`, `MacOSPlatformHost`, or `LinuxPlatformHost`) automatically, or pass `forceHeadlessMock: true` for headless runs:
+
+```csharp
+using Cails.Core.DependencyInjection;
+using Cails.Core.Hosting;
+using Cails.Hosting;
+using Cails.Platform.Abstractions.Windowing.Types;
+
+var builder = CailsApp.CreateBuilder(args);
+builder.Options.ApplicationName = "MyDesktopApp";
+builder.Options.ApplicationId = "com.example.mydesktopapp";
+builder.UseDefaultPlatform();
+builder.Services.AddCailsBridge();
+builder.AddGeneratedServices();
+
+await using var app = builder.Build();
+app.OnStartup(ct => app.Windows.CreateMainAsync(
+    new WindowOptions("MyDesktopApp", Width: 1120, Height: 760, InitialUri: builder.Options.ResolveInitialUri()),
+    ct));
+await app.RunAsync();
+```
+
+For headless unit and integration tests without an OS display server, plug in `MockPlatformHost` directly:
 
 ```csharp compile-check
 using Cails.Core.DependencyInjection;

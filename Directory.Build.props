@@ -16,7 +16,7 @@
     <!-- Modern .NET Library Packaging & SourceLink Metadata -->
     <Authors>Cails Contributors</Authors>
     <Product>Cails</Product>
-    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionPrefix>0.3.0</VersionPrefix>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://cails.e2e.one</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>

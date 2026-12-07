@@ -56,6 +56,7 @@ public static class ProjectReferenceResolver
             }
         }
 
+        MsBuildAssetsReferenceLoader.LoadProjectAndNuGetReferences(csprojPath, byFileName, IsManagedAssembly);
         return byFileName.Values.ToArray();
     }
 

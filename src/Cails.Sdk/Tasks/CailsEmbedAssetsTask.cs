@@ -61,6 +61,8 @@ public sealed class CailsEmbedAssetsTask : ITask
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["LogicalName"] = entry.ResourceName,
+                ["ManifestResourceName"] = entry.ResourceName,
+                ["Type"] = "Non-Resx",
                 ["WithCulture"] = "false",
             })).ToArray();
 
@@ -76,6 +78,9 @@ public sealed class CailsEmbedAssetsTask : ITask
             ? null
             : AssetsDirectory.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
         var rootDir = string.IsNullOrWhiteSpace(normalizedAssetsDir) ? null : Path.GetFullPath(normalizedAssetsDir);
+        var rootPrefix = rootDir is null
+            ? null
+            : rootDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
         if (AssetFiles is { Length: > 0 })
         {
@@ -87,7 +92,7 @@ public sealed class CailsEmbedAssetsTask : ITask
                 var route = item.GetMetadata("Route");
                 if (string.IsNullOrWhiteSpace(route))
                 {
-                    route = rootDir is not null && fullPath.StartsWith(rootDir, StringComparison.OrdinalIgnoreCase)
+                    route = rootDir is not null && rootPrefix is not null && fullPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)
                         ? Path.GetRelativePath(rootDir, fullPath)
                         : Path.GetFileName(fullPath);
                 }

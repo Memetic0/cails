@@ -18,7 +18,7 @@ internal static class TypeScriptProtoScalarEmitter
             "SingleConverter" => "w.writeFloatField(tag, Number(v));",
             "DoubleConverter" => "w.writeDoubleField(tag, Number(v));",
             "DecimalConverter" => "w.writeStringField(tag, String(v));",
-            "ByteArrayConverter" => "if (v instanceof Uint8Array) { w.writeBytesField(tag, v); }",
+            "ByteArrayConverter" or "ReadOnlyMemoryByteConverter" => "if (v instanceof Uint8Array) { w.writeBytesField(tag, v); }",
             _ => "if (v !== null && v !== undefined) { w.writeStringField(tag, String(v)); }",
         };
         var rExpr = d.ScalarConverterProp switch
@@ -31,7 +31,7 @@ internal static class TypeScriptProtoScalarEmitter
             "SingleConverter" => "r.readFloat()",
             "DoubleConverter" => "r.readDouble()",
             "DecimalConverter" => "Number(r.readString())",
-            "ByteArrayConverter" => "r.readBytes()",
+            "ByteArrayConverter" or "ReadOnlyMemoryByteConverter" => "r.readBytes()",
             _ => "r.readString()",
         };
         sb.Append($"export function writeField_{d.PropName}(w: ProtoWriter, tag: number, v: unknown): void {{ {wStmt} }}\n");
@@ -50,7 +50,7 @@ internal static class TypeScriptProtoScalarEmitter
                 return desc.ScalarConverterProp switch
                 {
                     "BooleanConverter" => "false",
-                    "ByteArrayConverter" => "new Uint8Array(0)",
+                    "ByteArrayConverter" or "ReadOnlyMemoryByteConverter" => "new Uint8Array(0)",
                     "ByteConverter" or "SByteConverter" or "Int16Converter" or "UInt16Converter"
                         or "Int32Converter" or "UInt32Converter" or "SingleConverter"
                         or "DoubleConverter" or "DecimalConverter" => "0",

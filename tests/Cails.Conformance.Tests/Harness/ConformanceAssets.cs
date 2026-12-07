@@ -152,4 +152,86 @@ internal static class ConformanceAssets
             );
             """), "text/javascript; charset=utf-8"),
     });
+
+    public static InMemoryAssetProvider CreateIframeIsolationProvider(string forgedFrame)
+    {
+        var escapedFrame = forgedFrame.Replace("\\", "\\\\").Replace("'", "\\'");
+        var subframeScript = $$"""
+            (function () {
+              const kind = new URLSearchParams(window.location.search).get('kind') || window.name || 'unknown';
+              const hasBridge = typeof window.__cails !== 'undefined' || typeof window.__cails_transport !== 'undefined';
+              let posted = false;
+              let postError = '';
+              try {
+                if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.cails) {
+                  window.webkit.messageHandlers.cails.postMessage('{{escapedFrame}}');
+                  posted = true;
+                }
+              } catch (err) {
+                postError = String(err);
+              }
+              window.parent.postMessage({ kind, hasBridge, posted, postError }, '*');
+            })();
+            """;
+
+        return new InMemoryAssetProvider(new Dictionary<string, AssetEntry>
+        {
+            ["/index.html"] = new(Encoding.UTF8.GetBytes("""
+                <!doctype html>
+                <html>
+                  <head><meta charset="utf-8"><title>Iframe Isolation</title></head>
+                  <body>
+                    <iframe name="same-origin" src="/subframe.html?kind=same-origin"></iframe>
+                    <iframe name="sandboxed" sandbox="allow-scripts" src="/subframe-sandboxed.html?kind=sandboxed"></iframe>
+                    <script type="module" src="/parent.mjs"></script>
+                  </body>
+                </html>
+                """), "text/html; charset=utf-8"),
+
+            ["/subframe.html"] = new(Encoding.UTF8.GetBytes("""
+                <!doctype html>
+                <html>
+                  <head><meta charset="utf-8"></head>
+                  <body><script src="/subframe.js"></script></body>
+                </html>
+                """), "text/html; charset=utf-8"),
+
+            ["/subframe-sandboxed.html"] = new(Encoding.UTF8.GetBytes($$"""
+                <!doctype html>
+                <html>
+                  <head><meta charset="utf-8"></head>
+                  <body><script>{{subframeScript}}</script></body>
+                </html>
+                """), "text/html; charset=utf-8"),
+
+            ["/subframe.js"] = new(Encoding.UTF8.GetBytes(subframeScript), "text/javascript; charset=utf-8"),
+
+            ["/parent.mjs"] = new(Encoding.UTF8.GetBytes("""
+                const results = {};
+                const expected = ["same-origin", "sandboxed"];
+                let reported = false;
+
+                async function finish() {
+                  if (reported) return;
+                  reported = true;
+                  await new Promise((r) => setTimeout(r, 150));
+                  const { ProtoWriter } = window.__cails;
+                  const payload = JSON.stringify({ topHasBridge: typeof window.__cails !== "undefined", subframes: results });
+                  await window.__cails.unary("/Conformance/Report", new ProtoWriter().writeStringField(1, payload).finish(), () => true);
+                }
+
+                window.addEventListener("message", (ev) => {
+                  const data = ev && ev.data;
+                  if (data && typeof data.kind === "string") {
+                    results[data.kind] = data;
+                    if (expected.every((k) => Boolean(results[k]))) {
+                      finish();
+                    }
+                  }
+                });
+
+                setTimeout(finish, 4000);
+                """), "text/javascript; charset=utf-8"),
+        });
+    }
 }

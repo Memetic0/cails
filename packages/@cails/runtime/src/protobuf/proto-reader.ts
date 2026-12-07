@@ -42,6 +42,7 @@ export class ProtoReader {
     while (shift < 64n) {
       if (this.offset >= this.buf.length) { throw new Error("Truncated Protobuf varint64"); }
       const b = BigInt(this.buf[this.offset++]!);
+      if (shift === 63n && b > 0x01n) { throw new Error("Malformed Protobuf varint64"); }
       result |= (b & 0x7fn) << shift;
       if ((b & 0x80n) === 0n) { return result; }
       shift += 7n;

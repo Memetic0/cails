@@ -14,19 +14,23 @@ namespace Cails.Platform.Windows.Services;
 public sealed class WindowsTrayHandle : ITrayHandle
 {
     private readonly uint _iconId;
+    private readonly nint _sinkHwnd;
     private readonly Action<WindowsTrayHandle> _onDisposed;
     private nint _hIcon;
     private int _disposed;
 
-    internal WindowsTrayHandle(uint iconId, TrayOptions options, Action<WindowsTrayHandle> onDisposed)
+    internal WindowsTrayHandle(uint iconId, nint sinkHwnd, TrayOptions options, Action<WindowsTrayHandle> onDisposed)
     {
         ArgumentNullException.ThrowIfNull(options);
         _iconId = iconId;
+        _sinkHwnd = sinkHwnd;
         _onDisposed = onDisposed;
         Tooltip = options.Tooltip;
         IconPng = options.IconPng.ToArray();
         ApplyNative(ShellNotifyIconInterop.NimAdd, options.IconPng.Span);
     }
+
+    internal uint IconId => _iconId;
 
     /// <inheritdoc />
     public string Tooltip { get; private set; }
@@ -70,16 +74,14 @@ public sealed class WindowsTrayHandle : ITrayHandle
     /// <inheritdoc />
     public unsafe void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) { return; }
 
         if (OperatingSystem.IsWindows())
         {
             var data = new Win32NotifyIconData
             {
                 CbSize = (uint)Marshal.SizeOf<Win32NotifyIconData>(),
+                HWnd = _sinkHwnd,
                 UId = _iconId,
             };
             ShellNotifyIconInterop.Shell_NotifyIconW(ShellNotifyIconInterop.NimDelete, &data);
@@ -111,11 +113,16 @@ public sealed class WindowsTrayHandle : ITrayHandle
             }
         }
 
+        var flags = ShellNotifyIconInterop.NifTip
+            | (_hIcon != 0 ? ShellNotifyIconInterop.NifIcon : 0u)
+            | (_sinkHwnd != 0 ? ShellNotifyIconInterop.NifMessage : 0u);
         var data = new Win32NotifyIconData
         {
             CbSize = (uint)Marshal.SizeOf<Win32NotifyIconData>(),
+            HWnd = _sinkHwnd,
             UId = _iconId,
-            UFlags = ShellNotifyIconInterop.NifTip | (_hIcon != 0 ? ShellNotifyIconInterop.NifIcon : 0u),
+            UFlags = flags,
+            UCallbackMessage = User32Interop.WmCailsTray,
             HIcon = _hIcon,
         };
 

@@ -7,7 +7,8 @@ Cails brings the **Wails v2/v3** developer experience to **C# 14 / .NET 10** whi
 | Go Wails Concept | Cails (.NET 10 / C# 14) Equivalent |
 | :--- | :--- |
 | `wails.json` | `cails.json` (`https://cails.e2e.one/schemas/cails.v1.json`) |
-| `//go:embed all:frontend/dist` (`embed.FS`) | `Cails.Sdk` compile-time Brotli RVA asset embedder (`EmbeddedAssetProvider`) |
+| `//go:embed all:frontend/dist` (`embed.FS`) | `Cails.Sdk` compile-time Brotli `<EmbeddedResource>` asset embedder (`EmbeddedAssetProvider`) |
+| Native platform host selection | `builder.UseDefaultPlatform()` from the `Cails` metapackage (`using Cails.Hosting;`) |
 | Bound Go struct (`Bind: []interface{}{app}`) | DI service annotated with `[CailsService]` + `builder.AddGeneratedServices()` |
 | `runtime.EventsEmit` / `EventsOn` | First-party NativeAOT `IMediator.PublishAsync` + `[CailsEvent("topic")]` |
 | `runtime.OpenFileDialog` / `SaveFileDialog` | `IDialogService.OpenFileAsync` / `SaveFileAsync` |
@@ -46,7 +47,7 @@ public sealed class GreeterAppService(IMediator mediator)
 
 ## Migrating Asset Embedding (`embed.FS`)
 
-In Go Wails, `//go:embed all:frontend/dist` embeds static files into the binary. With Cails, referencing `Cails` or `Cails.Sdk` automatically runs `CailsBuildFrontend` and `CailsEmbedFrontendAssets` on `dotnet publish -c Release` and `cails build`, emitting `CailsEmbeddedAssets.g.cs` with Brotli-compressed `.rodata` spans and a `[ModuleInitializer]` that registers `EmbeddedAssetProvider` into `EmbeddedAssetRegistry` before `Main()` runs.
+In Go Wails, `//go:embed all:frontend/dist` embeds static files into the binary. With Cails, referencing `Cails` or `Cails.Sdk` automatically runs `CailsBuildFrontend` and `CailsEmbedFrontendAssets` on `dotnet publish -c Release` and `cails build`, attaching Brotli-compressed MSBuild `<EmbeddedResource>` manifest streams and emitting a compact `CailsEmbeddedAssets.g.cs` descriptor index (`FrozenDictionary<string, EmbeddedAssetInfo>`) plus a `[ModuleInitializer]` that registers `EmbeddedAssetProvider` into `EmbeddedAssetRegistry` before `Main()` runs.
 
 Simply call `builder.Services.AddCailsBridge();` with zero manual asset plumbing!
 

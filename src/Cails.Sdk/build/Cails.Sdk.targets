@@ -38,11 +38,12 @@
   </Target>
 
   <Target Name="CailsBuildFrontend"
-          BeforeTargets="CailsEmbedFrontendAssets"
-          Condition="'$(CailsEmbedAssets)' == 'true' and '$(CailsAutoBuildFrontend)' == 'true' and '$(CailsSkipFrontendBuild)' != 'true' and '$(CailsFrontendDir)' != '' and Exists('$(CailsFrontendDir)\package.json')">
+          BeforeTargets="AssignTargetPaths;SplitResourcesByCulture;PrepareResourceNames;CailsEmbedFrontendAssets"
+          Condition="'$(CailsEmbedAssets)' == 'true' and '$(CailsAutoBuildFrontend)' == 'true' and '$(CailsSkipFrontendBuild)' != 'true' and '$(CailsFrontendDir)' != '' and Exists('$(CailsFrontendDir)/package.json')">
     <PropertyGroup>
-      <_CailsAutoPm Condition="Exists('$(CailsFrontendDir)\bun.lock') or Exists('$(CailsFrontendDir)\bun.lockb')">bun</_CailsAutoPm>
-      <_CailsAutoPm Condition="'$(_CailsAutoPm)' == '' and Exists('$(CailsFrontendDir)\pnpm-lock.yaml')">pnpm</_CailsAutoPm>
+      <_CailsAutoPm Condition="Exists('$(CailsFrontendDir)/bun.lock') or Exists('$(CailsFrontendDir)/bun.lockb')">bun</_CailsAutoPm>
+      <_CailsAutoPm Condition="'$(_CailsAutoPm)' == '' and Exists('$(CailsFrontendDir)/pnpm-lock.yaml')">pnpm</_CailsAutoPm>
+      <_CailsAutoPm Condition="'$(_CailsAutoPm)' == '' and Exists('$(CailsFrontendDir)/yarn.lock')">yarn</_CailsAutoPm>
       <_CailsAutoPm Condition="'$(_CailsAutoPm)' == ''">npm</_CailsAutoPm>
       <_CailsInstallCmd Condition="'$(CailsFrontendInstallCommand)' != ''">$(CailsFrontendInstallCommand)</_CailsInstallCmd>
       <_CailsInstallCmd Condition="'$(_CailsInstallCmd)' == ''">$(_CailsAutoPm) install</_CailsInstallCmd>
@@ -51,13 +52,14 @@
     </PropertyGroup>
     <Exec Command="$(_CailsInstallCmd)"
           WorkingDirectory="$(CailsFrontendDir)"
-          Condition="!Exists('$(CailsFrontendDir)\node_modules')" />
+          Condition="!Exists('$(CailsFrontendDir)/node_modules')" />
     <Exec Command="$(_CailsBuildCmd)"
           WorkingDirectory="$(CailsFrontendDir)" />
   </Target>
 
   <Target Name="CailsEmbedFrontendAssets"
-          BeforeTargets="AssignTargetPaths;BeforeCompile;CoreCompile;PrepareResourceNames"
+          DependsOnTargets="CailsBuildFrontend"
+          BeforeTargets="AssignTargetPaths;SplitResourcesByCulture;PrepareResourceNames;BeforeCompile;CoreCompile"
           Condition="'$(CailsEmbedAssets)' == 'true' and '$(_CailsSdkTaskAssembly)' != '' and Exists('$(_CailsSdkTaskAssembly)') and ('@(CailsAssets)' != '' or ('$(CailsAssetsDir)' != '' and Exists('$(CailsAssetsDir)')))">
     <PropertyGroup>
       <_CailsAssetsIntermediateDir Condition="'$(CailsAssetsIntermediateDir)' != ''">$(CailsAssetsIntermediateDir)</_CailsAssetsIntermediateDir>
@@ -73,6 +75,7 @@
     </CailsEmbedAssetsTask>
 
     <ItemGroup Condition="'@(_CailsEmbeddedResourceItems)' != ''">
+      <EmbeddedResource Include="@(_CailsEmbeddedResourceItems)" />
       <Compile Include="$(_CailsGeneratedAssetsFile)" Condition="Exists('$(_CailsGeneratedAssetsFile)')" />
       <FileWrites Include="$(_CailsGeneratedAssetsFile)" Condition="Exists('$(_CailsGeneratedAssetsFile)')" />
       <FileWrites Include="@(_CailsEmbeddedResourceItems)" />

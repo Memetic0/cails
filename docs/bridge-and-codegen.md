@@ -63,22 +63,31 @@ Every call across `WebView2`, `WKWebView`, or `WebKit2GTK` uses a length-prefixe
 | `Cancel` | JS -> C# | Cancels the linked `CancellationTokenSource` for an active call/stream |
 | `Notification` | Bidirectional | First-party `IMediator` pub/sub topic event |
 
+## Supported DTO Shapes, Binary Fields, and 64/128-bit Integers
+
+`Cails.Generators` and `cails generate bindings` support:
+
+- **Positional and property-initialized DTOs:** Positional `record` types as well as classes/records using `{ get; set; }`, `{ get; init; }`, and C# `required` properties decorated with `[CailsField(n)]`.
+- **Nullable value-type returns and optional fields:** Unary and streaming methods may return nullable value types (`Task<int?>`, `ValueTask<T?>`, `IAsyncEnumerable<int?>`), and nullable DTO properties (`T?`) map to optional Proto3 fields and `T | undefined` in TypeScript.
+- **Raw binary DTO properties:** `byte[]` and `ReadOnlyMemory<byte>` DTO fields encode as Proto3 `bytes` and map directly to `Uint8Array` in TypeScript without Base64 overhead inside the Protobuf payload.
+- **64-bit and 128-bit integer precision:** Annotate `long` or `ulong` DTO properties with `[CailsInt64AsString]` to emit decimal `string` values in TypeScript (`writeInt64Field` / `writeUInt64Field` and `readInt64String` / `readUInt64String`). `Int128` and `UInt128` always serialize as decimal `string` across the wire.
+- **Transitive project and NuGet type discovery:** Standalone `cails generate bindings` resolves `[CailsService]` types, shared DTOs, and enums across transitive `<ProjectReference>` projects and `project.assets.json` NuGet dependencies.
+
 ## Consuming Generated TypeScript Bindings
 
 Generated bindings in `frontend/src/bindings/` depend on `@cails/runtime` (`<= 6 KB` gzipped IIFE bootstrap):
 
 ```ts
-import { NoteBridgeService } from "./bindings/NoteBridgeService";
-import { cails } from "@cails/runtime";
+import { NoteBridgeService, onCailsEvent } from "./bindings";
 
 const reply = await NoteBridgeService.saveAsync("Roadmap", "Zero network ports");
 const controller = new AbortController();
 
-for await (const step of NoteBridgeService.streamProgressAsync(5, controller.signal)) {
+for await (const step of NoteBridgeService.streamProgressAsync(5, { signal: controller.signal })) {
   console.log("Step:", step);
 }
 
-const unsub = cails.mediator.on("notes:saved", (payload) => console.log(payload));
+const unsub = onCailsEvent("notes:saved", (payload) => console.log(payload.id, payload.wordCount));
 unsub();
 ```
 

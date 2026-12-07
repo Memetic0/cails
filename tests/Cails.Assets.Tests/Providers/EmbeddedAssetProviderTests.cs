@@ -19,13 +19,21 @@ public sealed class EmbeddedAssetProviderTests
         var manifest = new Dictionary<string, EmbeddedAssetInfo>(StringComparer.Ordinal)
         {
             ["/missing.html"] = new("nonexistent.resource.name", "text/html; charset=utf-8", "\"none\"", false),
+            ["/self.cs"] = new("cails.test.self.cs", "text/plain; charset=utf-8", "\"self-etag\"", false),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
         var provider = new EmbeddedAssetProvider(typeof(EmbeddedAssetProviderTests).Assembly, manifest);
-        Assert.Equal(1, provider.Count);
+        Assert.Equal(2, provider.Count);
         Assert.Contains("/missing.html", provider.Routes);
+        Assert.Contains("/self.cs", provider.Routes);
         Assert.Null(await provider.TryGetAsync("/missing.html"));
         Assert.Null(await provider.TryGetAsync("/unknown.js"));
+
+        var loaded = await provider.TryGetAsync("/self.cs");
+        Assert.NotNull(loaded);
+        Assert.Contains("EmbeddedAssetProviderServesManifestResourceAndCachesBytes", Encoding.UTF8.GetString(loaded!.Content.Span), StringComparison.Ordinal);
+        var loadedAgain = await provider.TryGetAsync("/self.cs");
+        Assert.Same(loaded, loadedAgain);
 
         // Verify Brotli round-trip via AssetPipeline + InMemory/Embedded contract
         using var ms = new MemoryStream();

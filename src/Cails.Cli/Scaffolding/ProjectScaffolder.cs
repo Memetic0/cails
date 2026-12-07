@@ -54,13 +54,11 @@ public static class ProjectScaffolder
         var repoRoot = string.IsNullOrWhiteSpace(cailsRepoRoot) ? null : Path.GetFullPath(cailsRepoRoot).Replace('\\', '/');
         var appRefs = repoRoot is not null
             ? $"""
-                  <ProjectReference Include="{repoRoot}/src/Cails.Core/Cails.Core.csproj" />
-                  <ProjectReference Include="{repoRoot}/src/Cails.Assets/Cails.Assets.csproj" />
-                  <ProjectReference Include="{repoRoot}/src/Cails.Platform.Mock/Cails.Platform.Mock.csproj" />
+                  <ProjectReference Include="{repoRoot}/src/Cails/Cails.csproj" />
                   <ProjectReference Include="{repoRoot}/src/Cails.Generators/Cails.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;PublishTrimmed;PublishSingleFile;SelfContained;RuntimeIdentifier;OptimizationPreference;StripSymbols" />
               """
             : """
-                  <PackageReference Include="Cails" Version="0.2.0" />
+                  <PackageReference Include="Cails" Version="0.3.0" />
               """;
 
         return new Dictionary<string, string>(StringComparer.Ordinal)
@@ -87,7 +85,7 @@ public static class ProjectScaffolder
         const string pkgJson = """
             {
               "name": "@cails/runtime",
-              "version": "0.2.0",
+              "version": "0.3.0",
               "type": "module",
               "main": "./index.js",
               "types": "./index.d.ts",

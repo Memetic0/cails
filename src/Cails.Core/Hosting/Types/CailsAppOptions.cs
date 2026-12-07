@@ -1,3 +1,5 @@
+using Cails.Core.Security;
+
 namespace Cails.Core.Hosting.Types;
 
 /// <summary>
@@ -5,6 +7,16 @@ namespace Cails.Core.Hosting.Types;
 /// </summary>
 public sealed class CailsAppOptions
 {
+    internal bool DevServerUriFromConfiguration { get; set; }
+
+    internal bool DevBoundsFileFromConfiguration { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <c>CAILS_DEV_URL</c>, <c>--DEV_URL</c>, and dev-bounds overrides
+    /// are permitted. Defaults to <see langword="true"/> only for Debug entry assemblies and <see langword="false"/> in Release builds.
+    /// </summary>
+    public bool AllowDevServerOverride { get; set; } = DevOverridePolicy.IsEntryAssemblyDebugBuild();
+
     /// <summary>
     /// Gets or sets the unique reverse-DNS application identifier (used for single-instance locking).
     /// </summary>

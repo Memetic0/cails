@@ -5,7 +5,7 @@ import { ProtoWriter } from "./protobuf/proto-writer.ts";
 import { detectPlatformTransport, type CailsHostGlobals } from "./transport/detect-transport.ts";
 import type { CallOptions } from "./types/wire.ts";
 
-export const CAILS_RUNTIME_VERSION = "0.2.0";
+export const CAILS_RUNTIME_VERSION = "0.3.0";
 
 export { CailsRuntimeClient } from "./client/grpc-client.ts";
 export { CailsError, isCailsError, registerErrorDecoder } from "./errors/cails-error.ts";

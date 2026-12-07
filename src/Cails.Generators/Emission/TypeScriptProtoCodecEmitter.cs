@@ -112,12 +112,26 @@ internal static class TypeScriptProtoCodecEmitter
         {
             var jn = NamingConventions.EscapeStringLiteral(p.JsonName);
             var tag = p.FieldTag.ToString(CultureInfo.InvariantCulture);
-            var readExpr = p.IsInt64AsString ? "r.readInt64String()" : $"readField_{p.TypePropName}(r)";
+            var readExpr = ResolveObjectPropReadExpr(p, descs);
             sb.Append($"      case {tag}: o[\"{jn}\"] = {readExpr}; break;\n");
         }
 
         sb.Append("      default: r.skipField(t[1]); break;\n    }\n    t = r.nextTag();\n  }\n  return o;\n}\n");
         sb.Append($"export function readField_{d.PropName}(r: ProtoReader): unknown {{ return decodeMessage_{d.PropName}(r.readSubReader()); }}\n\n");
+    }
+
+    private static string ResolveObjectPropReadExpr(StjObjectPropModel p, SortedDictionary<string, StjTypeDescriptorModel> descs)
+    {
+        if (!p.IsInt64AsString) { return $"readField_{p.TypePropName}(r)"; }
+        var conv = descs.TryGetValue(p.TypePropName, out var desc)
+            ? (desc.Kind == StjTypeKind.NullableValue && descs.TryGetValue(desc.InnerTypePropName, out var inner) ? inner.ScalarConverterProp : desc.ScalarConverterProp)
+            : string.Empty;
+        return conv switch
+        {
+            "UInt64Converter" => "r.readUInt64String()",
+            "Int64Converter" => "r.readInt64String()",
+            _ => $"readField_{p.TypePropName}(r)",
+        };
     }
 
     private static void EmitPolymorphic(StringBuilder sb, StjTypeDescriptorModel d)

@@ -1,4 +1,3 @@
-using Cails.Platform.Abstractions.Hosting.Types;
 using Cails.Platform.Abstractions.WebView;
 using Cails.Platform.Abstractions.Windowing;
 using Cails.Platform.Abstractions.Windowing.Types;
@@ -38,9 +37,7 @@ public sealed class WindowsWindowHandle : IWindowHandle
 
         if (hwnd != 0 && OperatingSystem.IsWindows())
         {
-            DwmInterop.SetImmersiveDarkMode(hwnd, options.Theme == WindowTheme.Dark);
-            if (options.EnableFileDrop) { ShellDropInterop.DragAcceptFiles(hwnd, true); }
-            if (options.Visible) { User32Interop.ShowWindow(hwnd, 5); }
+            _webView.InitializeNativeWebView2(hwnd, WindowsWindowNativeOps.ConfigureInitial(hwnd, options));
         }
 
         if (options.InitialUri is not null) { _webView.Navigate(options.InitialUri); }
@@ -63,6 +60,7 @@ public sealed class WindowsWindowHandle : IWindowHandle
     /// <inheritdoc />
     public IWebViewHandle WebView => _webView;
     internal nint NativeHandle => _hwnd;
+    internal bool IsFrameless => _frameless;
 
     /// <inheritdoc />
     public event EventHandler<WindowClosingEventArgs>? Closing;
@@ -80,20 +78,10 @@ public sealed class WindowsWindowHandle : IWindowHandle
     public event EventHandler<FilesDroppedEventArgs>? FilesDropped;
 
     /// <inheritdoc />
-    public void Show()
-    {
-        _dispatcher.VerifyAccess();
-        IsVisible = true;
-        if (_hwnd != 0 && OperatingSystem.IsWindows()) { User32Interop.ShowWindow(_hwnd, 5); }
-    }
+    public void Show() { _dispatcher.VerifyAccess(); IsVisible = true; WindowsWindowNativeOps.SetVisible(_hwnd, true); }
 
     /// <inheritdoc />
-    public void Hide()
-    {
-        _dispatcher.VerifyAccess();
-        IsVisible = false;
-        if (_hwnd != 0 && OperatingSystem.IsWindows()) { User32Interop.ShowWindow(_hwnd, 0); }
-    }
+    public void Hide() { _dispatcher.VerifyAccess(); IsVisible = false; WindowsWindowNativeOps.SetVisible(_hwnd, false); }
 
     /// <inheritdoc />
     public void Focus()
@@ -101,11 +89,16 @@ public sealed class WindowsWindowHandle : IWindowHandle
         _dispatcher.VerifyAccess();
         IsVisible = true;
         IsFocused = true;
+        WindowsWindowNativeOps.Focus(_hwnd);
         FocusChanged?.Invoke(this, new WindowFocusChangedEventArgs(true));
     }
 
     /// <inheritdoc />
-    public void Center() => _dispatcher.VerifyAccess();
+    public void Center()
+    {
+        _dispatcher.VerifyAccess();
+        if (WindowsWindowNativeOps.ComputeCenteredBounds(_hwnd, Bounds) is { } centered) { SetBounds(centered); }
+    }
 
     /// <inheritdoc />
     public void SetTitle(string title)
@@ -113,7 +106,7 @@ public sealed class WindowsWindowHandle : IWindowHandle
         ArgumentNullException.ThrowIfNull(title);
         _dispatcher.VerifyAccess();
         Title = title;
-        if (_hwnd != 0 && OperatingSystem.IsWindows()) { User32Interop.SetWindowTextW(_hwnd, title); }
+        WindowsWindowNativeOps.SetTitle(_hwnd, title);
     }
 
     /// <inheritdoc />
@@ -122,11 +115,7 @@ public sealed class WindowsWindowHandle : IWindowHandle
         _dispatcher.VerifyAccess();
         bounds.Validate();
         Bounds = bounds;
-        if (_hwnd != 0 && OperatingSystem.IsWindows())
-        {
-            User32Interop.SetWindowPos(_hwnd, 0, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0004 | 0x0010);
-        }
-
+        WindowsWindowNativeOps.ApplyBounds(_hwnd, bounds);
         Moved?.Invoke(this, new WindowBoundsChangedEventArgs(bounds));
         Resized?.Invoke(this, new WindowBoundsChangedEventArgs(bounds));
     }
@@ -136,44 +125,53 @@ public sealed class WindowsWindowHandle : IWindowHandle
     {
         _dispatcher.VerifyAccess();
         State = state;
+        WindowsWindowNativeOps.ApplyState(_hwnd, state);
         StateChanged?.Invoke(this, new WindowStateChangedEventArgs(state));
     }
 
     /// <inheritdoc />
-    public void SetAlwaysOnTop(bool alwaysOnTop) { _dispatcher.VerifyAccess(); AlwaysOnTop = alwaysOnTop; }
+    public void SetAlwaysOnTop(bool alwaysOnTop) { _dispatcher.VerifyAccess(); AlwaysOnTop = alwaysOnTop; WindowsWindowNativeOps.ApplyAlwaysOnTop(_hwnd, alwaysOnTop); }
 
     /// <inheritdoc />
-    public void StartDragMove()
-    {
-        _dispatcher.VerifyAccess();
-        if (_hwnd != 0 && OperatingSystem.IsWindows())
-        {
-            User32Interop.ReleaseCapture();
-            User32Interop.SendMessageW(_hwnd, User32Interop.WmNcLButtonDown, (nuint)User32Interop.HtCaption, 0);
-        }
-    }
+    public void StartDragMove() { _dispatcher.VerifyAccess(); WindowsWindowNativeOps.StartDragMove(_hwnd); }
 
     /// <inheritdoc />
     public void Close()
     {
         _dispatcher.VerifyAccess();
-        if (_closed) { return; }
-        var args = new WindowClosingEventArgs();
-        Closing?.Invoke(this, args);
-        if (args.Cancel) { return; }
+        if (_closed || HandleNativeCloseCancelled()) { return; }
+        var hwnd = _hwnd;
+        _hwnd = 0;
+        WindowsWindowNativeOps.Destroy(hwnd);
+        OnNativeDestroyed();
+    }
 
+    internal bool HandleNativeCloseCancelled() { var args = new WindowClosingEventArgs(); Closing?.Invoke(this, args); return args.Cancel; }
+
+    internal void OnNativeDestroyed()
+    {
+        if (_closed) { return; }
         _closed = true;
         IsVisible = false;
         IsFocused = false;
-        if (_hwnd != 0 && OperatingSystem.IsWindows()) { User32Interop.DestroyWindow(_hwnd); _hwnd = 0; }
+        _webView.Dispose();
         Closed?.Invoke(this, EventArgs.Empty);
     }
 
-    internal int HitTestFrameless(Win32Rect windowRect, Win32Point cursorScreen, int borderPx, uint dpi)
-        => _frameless ? FramelessHitTester.HitTest(windowRect, cursorScreen, borderPx, dpi, _resizable) : FramelessHitTester.HtClient;
+    internal void OnNativeResized()
+    {
+        if (_hwnd != 0 && OperatingSystem.IsWindows() && User32Interop.GetClientRect(_hwnd, out var cr)) { _webView.ResizeNative(cr); }
+        if (WindowsWindowNativeOps.TryReadBounds(_hwnd, out var b)) { Bounds = b; Resized?.Invoke(this, new WindowBoundsChangedEventArgs(b)); }
+    }
 
-    internal void RaiseFilesDropped(IReadOnlyList<string> paths, double x, double y)
-        => FilesDropped?.Invoke(this, new FilesDroppedEventArgs(paths, x, y));
+    internal void OnNativeMoved()
+    {
+        if (WindowsWindowNativeOps.TryReadBounds(_hwnd, out var b)) { Bounds = b; Moved?.Invoke(this, new WindowBoundsChangedEventArgs(b)); }
+    }
+
+    internal void OnNativeFocusChanged(bool focused) { IsFocused = focused; FocusChanged?.Invoke(this, new WindowFocusChangedEventArgs(focused)); }
+    internal int HitTestFrameless(Win32Rect windowRect, Win32Point cursorScreen, int borderPx, uint dpi) => _frameless ? FramelessHitTester.HitTest(windowRect, cursorScreen, borderPx, dpi, _resizable) : FramelessHitTester.HtClient;
+    internal void RaiseFilesDropped(IReadOnlyList<string> paths, double x, double y) => FilesDropped?.Invoke(this, new FilesDroppedEventArgs(paths, x, y));
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => _dispatcher.InvokeAsync(Close);

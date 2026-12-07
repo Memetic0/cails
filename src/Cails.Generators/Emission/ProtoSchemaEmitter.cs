@@ -126,7 +126,7 @@ internal static class ProtoSchemaEmitter
                 "UInt64Converter" => "uint64",
                 "SingleConverter" => "float",
                 "DoubleConverter" => "double",
-                "ByteArrayConverter" => "bytes",
+                "ByteArrayConverter" or "ReadOnlyMemoryByteConverter" => "bytes",
                 _ => "string",
             },
             _ => "bytes",

@@ -85,12 +85,9 @@ internal static class TypeScriptModelsEmitter
         foreach (var prop in dto.Properties)
         {
             XmlDocExtractor.AppendJsDoc(sb, "  ", prop.DocSummary);
-            var tsType = prop.Type.IsByteBuffer
-                ? (prop.Type.IsNullable ? "string | null" : "string")
-                : prop.Type.TsType;
             sb.Append("  ").Append(FormatPropertyKey(prop.JsonName))
               .Append(prop.IsOptional ? "?: " : ": ")
-              .Append(tsType).Append(";\n");
+              .Append(prop.Type.TsType).Append(";\n");
         }
 
         sb.Append("}\n");

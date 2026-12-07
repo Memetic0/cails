@@ -10,14 +10,21 @@ internal static unsafe class LinuxWindowCallbacks
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static void OnJsMessage(nint userData, byte* originPtr, byte* jsonPtr)
     {
-        if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+        try
         {
-            var originStr = Marshal.PtrToStringUTF8((nint)originPtr) ?? "cails://app/";
-            var json = Marshal.PtrToStringUTF8((nint)jsonPtr) ?? string.Empty;
-            if (Uri.TryCreate(originStr, UriKind.Absolute, out var origin))
+            if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
             {
+                var originStr = Marshal.PtrToStringUTF8((nint)originPtr);
+                var json = Marshal.PtrToStringUTF8((nint)jsonPtr) ?? string.Empty;
+                var origin = Uri.TryCreate(originStr, UriKind.Absolute, out var parsed)
+                    ? parsed
+                    : new Uri("about:blank");
                 win.LinuxWebView.RaiseMessageReceived(origin, json);
             }
+        }
+        catch
+        {
+            // Never let managed exceptions unwind across C/GLib frames.
         }
     }
 

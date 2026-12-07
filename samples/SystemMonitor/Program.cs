@@ -7,18 +7,20 @@ using Cails.Core.Bridge.Protocol;
 using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.DependencyInjection;
 using Cails.Core.Hosting;
+using Cails.Hosting;
 using Cails.Platform.Abstractions.Windowing.Types;
-using Cails.Platform.Mock.Hosting;
 using Cails.Platform.Mock.Windowing;
 using Microsoft.Extensions.DependencyInjection;
 
 var isSmoke = args.Contains("--smoke", StringComparer.Ordinal);
+var useMock = isSmoke
+    || args.Contains("--headless-mock", StringComparer.Ordinal)
+    || string.Equals(Environment.GetEnvironmentVariable("CAILS_HEADLESS_MOCK"), "1", StringComparison.Ordinal);
+
 var builder = CailsApp.CreateBuilder(args);
 builder.Options.ApplicationName = "SystemMonitor";
 builder.Options.ApplicationId = "com.cails.samples.system_monitor";
-
-var mockHost = new MockPlatformHost();
-builder.UsePlatform(mockHost);
+builder.UseDefaultPlatform(forceHeadlessMock: useMock);
 builder.Services.AddCailsBridge();
 builder.AddGeneratedServices();
 
@@ -73,8 +75,12 @@ if (isSmoke)
 
 app.OnReady(async ct =>
 {
-    await app.Windows.CreateMainAsync(new WindowOptions("SystemMonitor", Width: 960, Height: 640, InitialUri: app.Options.ResolveInitialUri()), ct: ct);
-    app.Quit(0);
+    await app.Windows.CreateMainAsync(
+        new WindowOptions("SystemMonitor", Width: 960, Height: 640, InitialUri: app.Options.ResolveInitialUri()), ct: ct);
 });
 
-return await app.RunAsync();
+using var shutdownCts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdownCts.Cancel(); app.Quit(0); };
+AppDomain.CurrentDomain.ProcessExit += (_, _) => { shutdownCts.Cancel(); app.Quit(0); };
+
+return await app.RunAsync(shutdownCts.Token);

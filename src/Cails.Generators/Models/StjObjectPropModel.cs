@@ -11,7 +11,9 @@ internal sealed class StjObjectPropModel : IEquatable<StjObjectPropModel>
         bool matchedByCtor,
         bool isPolymorphic = false,
         int fieldTag = 0,
-        bool isInt64AsString = false)
+        bool isInt64AsString = false,
+        bool isInitOnly = false,
+        bool isRequired = false)
     {
         CSharpName = cSharpName;
         JsonName = jsonName;
@@ -22,6 +24,8 @@ internal sealed class StjObjectPropModel : IEquatable<StjObjectPropModel>
         IsPolymorphic = isPolymorphic;
         FieldTag = fieldTag;
         IsInt64AsString = isInt64AsString;
+        IsInitOnly = isInitOnly;
+        IsRequired = isRequired;
     }
 
     public string CSharpName { get; }
@@ -33,6 +37,8 @@ internal sealed class StjObjectPropModel : IEquatable<StjObjectPropModel>
     public bool IsPolymorphic { get; }
     public int FieldTag { get; }
     public bool IsInt64AsString { get; }
+    public bool IsInitOnly { get; }
+    public bool IsRequired { get; }
 
     public bool Equals(StjObjectPropModel? other)
         => other is not null
@@ -44,12 +50,15 @@ internal sealed class StjObjectPropModel : IEquatable<StjObjectPropModel>
             && MatchedByCtor == other.MatchedByCtor
             && IsPolymorphic == other.IsPolymorphic
             && FieldTag == other.FieldTag
-            && IsInt64AsString == other.IsInt64AsString;
+            && IsInt64AsString == other.IsInt64AsString
+            && IsInitOnly == other.IsInitOnly
+            && IsRequired == other.IsRequired;
 
     public override bool Equals(object? obj) => obj is StjObjectPropModel other && Equals(other);
 
     public override int GetHashCode()
         => HashCombiner.Combine(
             HashCombiner.Combine(CSharpName, JsonName, CSharpType, TypePropName, IsSettable),
-            HashCombiner.Combine(MatchedByCtor, IsPolymorphic, FieldTag, IsInt64AsString));
+            HashCombiner.Combine(MatchedByCtor, IsPolymorphic, FieldTag, IsInt64AsString, IsInitOnly),
+            IsRequired);
 }

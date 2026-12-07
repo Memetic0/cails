@@ -70,7 +70,19 @@ static void cails_ensure_task_registry(void) {
     (void)userContentController;
     if (self.jsMsgCb != NULL && [message.body isKindOfClass:[NSString class]]) {
         NSString* body = (NSString*)message.body;
-        NSString* origin = message.frameInfo.request.URL.absoluteString ?: @"cails://app/";
+        NSString* origin = @"about:blank";
+        if (!message.frameInfo.isMainFrame) {
+            origin = @"about:subframe";
+        } else {
+            WKSecurityOrigin* sec = message.frameInfo.securityOrigin;
+            if (sec != nil && sec.protocol.length > 0 && sec.host.length > 0) {
+                origin = sec.port > 0
+                    ? [NSString stringWithFormat:@"%@://%@:%ld/", sec.protocol, sec.host, (long)sec.port]
+                    : [NSString stringWithFormat:@"%@://%@/", sec.protocol, sec.host];
+            } else if (message.frameInfo.request.URL.absoluteString.length > 0) {
+                origin = message.frameInfo.request.URL.absoluteString;
+            }
+        }
         self.jsMsgCb(self.userData, origin.UTF8String, body.UTF8String);
     }
 }

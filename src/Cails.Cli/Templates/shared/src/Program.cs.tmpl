@@ -10,20 +10,20 @@ using Cails.Core.Bridge.Protocol;
 using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.DependencyInjection;
 using Cails.Core.Hosting;
+using Cails.Hosting;
 using Cails.Platform.Abstractions.Windowing.Types;
-using Cails.Platform.Mock.Hosting;
 using Cails.Platform.Mock.Windowing;
 using Microsoft.Extensions.DependencyInjection;
 
 var isSmokeVerify = args.Contains("--cails-smoke-verify", StringComparer.Ordinal);
-var isHeadlessMock = isSmokeVerify || string.Equals(Environment.GetEnvironmentVariable("CAILS_HEADLESS_MOCK"), "1", StringComparison.Ordinal);
+var isHeadlessMock = isSmokeVerify
+    || args.Contains("--headless-mock", StringComparer.Ordinal)
+    || string.Equals(Environment.GetEnvironmentVariable("CAILS_HEADLESS_MOCK"), "1", StringComparison.Ordinal);
 
 var builder = CailsApp.CreateBuilder(args);
 builder.Options.ApplicationName = "{{ProjectName}}";
 builder.Options.ApplicationId = "{{ApplicationId}}";
-
-var mockHost = new MockPlatformHost();
-builder.UsePlatform(mockHost);
+builder.UseDefaultPlatform(forceHeadlessMock: isHeadlessMock);
 
 var wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 IAssetProvider assets = EmbeddedAssetRegistry.TryCreate()
@@ -109,11 +109,6 @@ app.OnReady(async ct =>
             writer.WriteEndObject();
         }
         File.Move(temp, readyFile, overwrite: true);
-    }
-
-    if (!isHeadlessMock)
-    {
-        app.Quit(0);
     }
 });
 

@@ -1,3 +1,4 @@
+using Cails.Core.Bridge.Hosting;
 using Cails.Core.Diagnostics;
 using Cails.Core.Hosting.Types;
 using Cails.Core.Lifecycle;
@@ -99,6 +100,7 @@ public sealed class CailsApp : ICailsApp
         }
 
         Logger.HostStarting(Options.ApplicationName, Options.ApplicationId, Platform.PlatformName);
+        _ = _serviceProvider.GetService<IBridgeHost>();
         Platform.SecondInstanceLaunched += OnSecondInstanceForwarded;
 
         var readyTaskTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

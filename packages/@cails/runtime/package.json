@@ -1,6 +1,6 @@
 {
   "name": "@cails/runtime",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "In-memory binary gRPC + Protobuf + Mediator bridge runtime for Cails desktop applications",
   "homepage": "https://cails.e2e.one",
   "license": "MIT",

@@ -1,9 +1,13 @@
 #include "cails_linux_webview.h"
 
+#include <fcntl.h>
 #include <gtk/gtk.h>
-#include <webkit2/webkit2.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
+#include <unistd.h>
+#include <webkit2/webkit2.h>
 
 typedef struct {
     cails_idle_cb cb;
@@ -27,7 +31,50 @@ typedef struct {
     cails_closed_cb closed_cb;
     void* user_data;
     int32_t closed;
+    char bridge_token[33];
 } CailsWindowPeer;
+
+static void generate_bridge_token(char out_hex[33]) {
+    static const char hex[] = "0123456789abcdef";
+    uint8_t raw[16] = {0};
+    ssize_t got = 0;
+    while (got < (ssize_t)sizeof(raw)) {
+        ssize_t n = getrandom(raw + got, sizeof(raw) - (size_t)got, 0);
+        if (n > 0) {
+            got += n;
+            continue;
+        }
+        int fd = open("/dev/urandom", O_RDONLY);
+        if (fd >= 0) {
+            while (got < (ssize_t)sizeof(raw)) {
+                ssize_t r = read(fd, raw + got, sizeof(raw) - (size_t)got);
+                if (r <= 0) {
+                    break;
+                }
+                got += r;
+            }
+            close(fd);
+        }
+        break;
+    }
+    for (int i = 0; i < 16; i++) {
+        out_hex[i * 2] = hex[(raw[i] >> 4) & 0x0F];
+        out_hex[i * 2 + 1] = hex[raw[i] & 0x0F];
+    }
+    out_hex[32] = '\0';
+}
+
+static int32_t constant_time_prefix_match(const char* str, const char token[33]) {
+    size_t len = strlen(str);
+    if (len < 33 || str[32] != ':') {
+        return 0;
+    }
+    unsigned char diff = 0;
+    for (size_t i = 0; i < 32; i++) {
+        diff |= (unsigned char)(str[i] ^ token[i]);
+    }
+    return diff == 0 ? 1 : 0;
+}
 
 static gboolean on_idle_trampoline(gpointer data) {
     CailsIdlePayload* p = (CailsIdlePayload*)data;
@@ -198,8 +245,14 @@ static void on_script_message(WebKitUserContentManager* ucm, WebKitJavascriptRes
     }
     gchar* str = jsc_value_to_string(val);
     if (str != NULL) {
-        const char* uri = webkit_web_view_get_uri(peer->webview);
-        peer->msg_cb(peer->user_data, uri != NULL ? uri : "cails://app/", str);
+        if (constant_time_prefix_match(str, peer->bridge_token)) {
+            const char* uri = peer->webview != NULL ? webkit_web_view_get_uri(peer->webview) : NULL;
+            const char* safe_origin = (uri != NULL && uri[0] != '\0') ? uri : "about:blank";
+            peer->msg_cb(peer->user_data, safe_origin, str + 33);
+        } else {
+            /* Reject messages without the top-frame-only per-WebView token (e.g., forged subframe postMessage). */
+            peer->msg_cb(peer->user_data, "about:subframe", str);
+        }
         g_free(str);
     }
 }
@@ -299,9 +352,41 @@ void* cails_gtk_window_create(
         gtk_window_set_geometry_hints(GTK_WINDOW(peer->window), NULL, &geom, hints);
     }
 
+    generate_bridge_token(peer->bridge_token);
     peer->ucm = webkit_user_content_manager_new();
     g_signal_connect(peer->ucm, "script-message-received::cails", G_CALLBACK(on_script_message), peer);
     webkit_user_content_manager_register_script_message_handler(peer->ucm, "cails");
+
+    /* Install a top-frame-only transport wrapper sealing the per-WebView token inside a closure. */
+    char transport_script[1024];
+    int n = snprintf(
+        transport_script,
+        sizeof(transport_script),
+        "(function(){"
+        "var mh=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.cails;"
+        "if(!mh||typeof mh.postMessage!=='function'||window!==window.top)return;"
+        "var orig=mh.postMessage.bind(mh);"
+        "var tok='%s:';"
+        "var ls=new Set();"
+        "window.__cails_receive=function(m){ls.forEach(function(fn){fn(m);});};"
+        "Object.defineProperty(window,'__cails_transport',{"
+        "value:Object.freeze({"
+        "name:'webkit',"
+        "postMessage:function(m){orig(tok+String(m));},"
+        "onMessage:function(fn){ls.add(fn);return function(){ls.delete(fn);};}"
+        "}),configurable:false,writable:false});"
+        "})();",
+        peer->bridge_token);
+    if (n > 0 && (size_t)n < sizeof(transport_script)) {
+        WebKitUserScript* token_script = webkit_user_script_new(
+            transport_script,
+            WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+            WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
+            NULL,
+            NULL);
+        webkit_user_content_manager_add_script(peer->ucm, token_script);
+        webkit_user_script_unref(token_script);
+    }
 
     peer->webview = WEBKIT_WEB_VIEW(g_object_new(
         WEBKIT_TYPE_WEB_VIEW,
@@ -449,7 +534,7 @@ void cails_wk_webview_add_start_script(void* handle, const char* script) {
     }
     WebKitUserScript* us = webkit_user_script_new(
         script,
-        WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+        WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
         WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
         NULL,
         NULL);

@@ -106,7 +106,10 @@ internal static class StjObjectAnalyzer
         foreach (var rp in rawProps)
         {
             var matched = matchedPropNames.Contains(rp.Symbol.Name);
-            var settable = !matched && rp.Symbol.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false };
+            var hasPublicSetter = rp.Symbol.SetMethod is { DeclaredAccessibility: Accessibility.Public };
+            var isInitOnly = !matched && hasPublicSetter && rp.Symbol.SetMethod!.IsInitOnly;
+            var isRequired = rp.Symbol.IsRequired;
+            var settable = !matched && hasPublicSetter && !isInitOnly;
             var explicitTag = MediatorHandlerScanner.TryGetExplicitFieldTag(rp.Symbol);
             var fieldTag = explicitTag ?? nextTag;
             nextTag = Math.Max(nextTag + 1, fieldTag + 1);
@@ -114,7 +117,7 @@ internal static class StjObjectAnalyzer
                 string.Equals(a.AttributeClass?.ToDisplayString(), WellKnownMetadataNames.CailsInt64AsStringAttribute, StringComparison.Ordinal));
             objProps.Add(new StjObjectPropModel(
                 rp.Symbol.Name, rp.JsonName, rp.CSharpType, rp.TypePropName,
-                settable, matched, collector.IsPolymorphicProp(rp.TypePropName), fieldTag, int64Str));
+                settable, matched, collector.IsPolymorphicProp(rp.TypePropName), fieldTag, int64Str, isInitOnly, isRequired));
         }
 
         return new StjTypeDescriptorModel(

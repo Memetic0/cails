@@ -22,6 +22,8 @@ namespace Cails.Platform.Windows.Hosting;
 public sealed class WindowsPlatformHost : IPlatformHost
 {
     private readonly WindowsUiDispatcher _dispatcher = new();
+    private readonly WindowsMenuService _menus = new();
+    private readonly WindowsTrayService _tray;
     private readonly ConcurrentDictionary<string, WindowsWindowHandle> _windows = new(StringComparer.Ordinal);
     private int _exitCode;
     private int _disposed;
@@ -29,9 +31,8 @@ public sealed class WindowsPlatformHost : IPlatformHost
     /// <summary>Initializes a new instance of the <see cref="WindowsPlatformHost"/> class.</summary>
     public WindowsPlatformHost()
     {
-        Menus = new WindowsMenuService();
-        Dialogs = new WindowsDialogService();
-        Tray = new WindowsTrayService();
+        _tray = new WindowsTrayService(_menus);
+        Dialogs = new WindowsDialogService(_dispatcher);
         Clipboard = new WindowsClipboardService();
         Screens = new WindowsScreenService();
     }
@@ -41,17 +42,17 @@ public sealed class WindowsPlatformHost : IPlatformHost
     /// <inheritdoc />
     public IUiDispatcher Dispatcher => _dispatcher;
     /// <inheritdoc />
-    public IMenuService Menus { get; }
+    public IMenuService Menus => _menus;
     /// <inheritdoc />
     public IDialogService Dialogs { get; }
     /// <inheritdoc />
-    public ITrayService Tray { get; }
+    public ITrayService Tray => _tray;
     /// <inheritdoc />
     public IClipboardService Clipboard { get; }
     /// <inheritdoc />
     public IScreenService Screens { get; }
     /// <inheritdoc />
-    public WindowTheme SystemTheme => WindowTheme.Light;
+    public WindowTheme SystemTheme => OperatingSystem.IsWindows() ? WindowsWndProcRouter.ReadSystemTheme() : WindowTheme.Light;
 
     /// <inheritdoc />
     public event EventHandler? Ready;
@@ -76,16 +77,29 @@ public sealed class WindowsPlatformHost : IPlatformHost
         nint hwnd = 0;
         if (OperatingSystem.IsWindows())
         {
+            WindowsWndProcRouter.EnsureClassRegistered();
             const uint overlappedWindow = 0x00CF0000;
             const uint popupWindow = 0x80000000 | 0x00040000;
+            var hInst = Ole32Interop.GetModuleHandleW(null);
             hwnd = User32Interop.CreateWindowExW(
-                0, "STATIC", options.Title, options.Frameless ? popupWindow : overlappedWindow,
-                options.X ?? 100, options.Y ?? 100, options.Width, options.Height, 0, 0, 0, 0);
+                0, WindowsWndProcRouter.WindowClassName, options.Title,
+                options.Frameless ? popupWindow : overlappedWindow,
+                options.X ?? 100, options.Y ?? 100, options.Width, options.Height, 0, 0, hInst, 0);
         }
 
         var win = new WindowsWindowHandle(_dispatcher, windowId, options, hwnd);
+        if (hwnd != 0)
+        {
+            WindowsWndProcRouter.RegisterWindow(hwnd, win, _menus);
+            _menus.AttachWindow(hwnd);
+        }
+
         _windows[windowId] = win;
-        win.Closed += (_, _) => _windows.TryRemove(windowId, out _);
+        win.Closed += (_, _) =>
+        {
+            _windows.TryRemove(windowId, out _);
+            if (hwnd != 0) { _menus.DetachWindow(hwnd); }
+        };
         return win;
     }
 
@@ -120,18 +134,27 @@ public sealed class WindowsPlatformHost : IPlatformHost
     {
         try
         {
+            _ = Ole32Interop.CoInitializeEx(0, Ole32Interop.CoInitApartmentThreaded);
             User32Interop.SetProcessDpiAwarenessContext(User32Interop.DpiAwarenessPerMonitorAwareV2);
-            var msgHwnd = User32Interop.CreateWindowExW(0, "STATIC", "CailsMessageSink", 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            WindowsWndProcRouter.EnsureClassRegistered();
+            WindowsWndProcRouter.SetThemeChangedHandler(NotifyThemeChanged);
+
+            var hInst = Ole32Interop.GetModuleHandleW(null);
+            var msgHwnd = User32Interop.CreateWindowExW(
+                0, WindowsWndProcRouter.WindowClassName, "CailsMessageSink", 0, 0, 0, 0, 0, 0, 0, hInst, 0);
             _dispatcher.BindCurrentThread(msgHwnd);
+            _tray.BindMessageSink(msgHwnd);
+            WindowsWndProcRouter.RegisterTraySink(msgHwnd, _tray);
 
             using var ctReg = ct.Register(() => RequestShutdown(0));
             _dispatcher.Post(() => Ready?.Invoke(this, EventArgs.Empty));
 
             while (User32Interop.GetMessageW(out var msg, 0, 0, 0) > 0)
             {
-                if (msg.Message == User32Interop.WmCailsDispatch)
+                if (msg.Message == User32Interop.WmCailsDispatch) { _dispatcher.DrainPending(); continue; }
+                var hAccel = _menus.AcceleratorTableHandle;
+                if (hAccel != 0 && msg.Hwnd != 0 && User32Interop.TranslateAcceleratorW(msg.Hwnd, hAccel, in msg) != 0)
                 {
-                    _dispatcher.DrainPending();
                     continue;
                 }
 
@@ -139,6 +162,8 @@ public sealed class WindowsPlatformHost : IPlatformHost
                 User32Interop.DispatchMessageW(in msg);
             }
 
+            WindowsWndProcRouter.UnregisterTraySink(msgHwnd);
+            WindowsWndProcRouter.SetThemeChangedHandler(null);
             if (msgHwnd != 0) { User32Interop.DestroyWindow(msgHwnd); }
             tcs.TrySetResult(Volatile.Read(ref _exitCode));
         }

@@ -65,8 +65,8 @@ internal static class ScalarTypeMapper
             _ => csCore switch
             {
                 "global::System.DateTimeOffset" or "global::System.DateOnly" or "global::System.TimeOnly"
-                    or "global::System.TimeSpan" or "global::System.Guid" or "global::System.Uri" => "string",
-                "global::System.Int128" or "global::System.UInt128" => int64AsString ? "string" : "number",
+                    or "global::System.TimeSpan" or "global::System.Guid" or "global::System.Uri"
+                    or "global::System.Int128" or "global::System.UInt128" => "string",
                 "global::System.Text.Json.JsonElement" => "unknown",
                 _ => null,
             },
@@ -78,8 +78,7 @@ internal static class ScalarTypeMapper
             return false;
         }
 
-        var is64 = int64AsString && (core.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64
-            || csCore is "global::System.Int128" or "global::System.UInt128");
+        var is64 = int64AsString && core.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64;
         var ts = isNullable ? $"{tsBase} | null" : tsBase;
         model = new TypeUsageModel(
             csType,

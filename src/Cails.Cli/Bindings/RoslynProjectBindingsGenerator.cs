@@ -74,12 +74,13 @@ public static class RoslynProjectBindingsGenerator
     /// <summary>Parses all non-generated <c>*.cs</c> files beneath <paramref name="projectDir"/>.</summary>
     public static IReadOnlyList<SyntaxTree> ParseProjectSources(string projectDir, CancellationToken ct = default)
     {
+        var nestedProjectDirs = FindNestedProjectDirectories(projectDir);
         var trees = new List<SyntaxTree>();
         foreach (var file in Directory.EnumerateFiles(projectDir, "*.cs", SearchOption.AllDirectories)
                      .OrderBy(static p => p, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
-            if (IsIgnoredSourceFile(projectDir, file))
+            if (IsIgnoredSourceFile(projectDir, file, nestedProjectDirs))
             {
                 continue;
             }
@@ -91,11 +92,47 @@ public static class RoslynProjectBindingsGenerator
         return trees;
     }
 
-    private static bool IsIgnoredSourceFile(string projectDir, string fullPath)
+    internal static List<SyntaxTree> ParseProjectSourcesWithImplicitUsings(string projectDir, CancellationToken ct = default)
+    {
+        var trees = new List<SyntaxTree>(ParseProjectSources(projectDir, ct));
+        if (trees.Count > 0)
+        {
+            trees.Add(CSharpSyntaxTree.ParseText(ImplicitGlobalUsings, ParseOptions, path: Path.Combine(projectDir, "__CailsImplicitUsings.g.cs"), cancellationToken: ct));
+        }
+
+        return trees;
+    }
+
+    private static List<string> FindNestedProjectDirectories(string projectDir)
+    {
+        var fullRoot = Path.GetFullPath(projectDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var nested = new List<string>();
+        foreach (var csproj in Directory.EnumerateFiles(fullRoot, "*.csproj", SearchOption.AllDirectories))
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(csproj))?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!string.IsNullOrEmpty(dir) && !string.Equals(dir, fullRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                nested.Add(dir + Path.DirectorySeparatorChar);
+            }
+        }
+
+        return nested;
+    }
+
+    private static bool IsIgnoredSourceFile(string projectDir, string fullPath, List<string> nestedProjectDirs)
     {
         if (fullPath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+
+        var normalizedFull = Path.GetFullPath(fullPath);
+        foreach (var nestedPrefix in nestedProjectDirs)
+        {
+            if (normalizedFull.StartsWith(nestedPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
 
         var rel = Path.GetRelativePath(projectDir, fullPath);
@@ -104,6 +141,7 @@ public static class RoslynProjectBindingsGenerator
         {
             if (string.Equals(seg, "bin", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(seg, "obj", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(seg, "artifacts", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(seg, "node_modules", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(seg, ".git", StringComparison.OrdinalIgnoreCase))
             {

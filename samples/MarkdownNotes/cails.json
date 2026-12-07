@@ -1,0 +1,19 @@
+{
+  "$schema": "https://cails.e2e.one/schemas/cails.v1.json",
+  "name": "MarkdownNotes",
+  "identifier": "com.cails.samples.markdown_notes",
+  "version": "0.3.0",
+  "backend": {
+    "project": "MarkdownNotes.csproj",
+    "aot": true
+  },
+  "frontend": {
+    "dir": "frontend",
+    "packageManager": "pnpm",
+    "installCommand": "pnpm install",
+    "buildCommand": "pnpm run build",
+    "devCommand": "pnpm run dev -- --port {port} --strictPort",
+    "distDir": "frontend/dist",
+    "bindingsOutDir": "frontend/src/bindings"
+  }
+}

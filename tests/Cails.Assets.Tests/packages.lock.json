@@ -108,7 +108,7 @@
       "cails.assets": {
         "type": "Project",
         "dependencies": {
-          "Cails.Platform.Abstractions": "[0.1.0, )"
+          "Cails.Platform.Abstractions": "[0.3.0, )"
         }
       },
       "cails.platform.abstractions": {

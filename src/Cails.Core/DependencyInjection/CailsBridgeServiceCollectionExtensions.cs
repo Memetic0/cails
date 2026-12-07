@@ -11,6 +11,7 @@ using Cails.Core.Bridge.Invocation;
 using Cails.Core.Bridge.Routing;
 using Cails.Core.Bridge.Streaming;
 using Cails.Core.Desktop;
+using Cails.Core.Hosting.Types;
 using Cails.Core.Mediator;
 using Cails.Core.Security;
 using Cails.Core.Security.Types;
@@ -51,18 +52,38 @@ public static class CailsBridgeServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(assetProvider);
 
-        var securityOptions = new CailsSecurityOptions();
-        ApplyDevEnvironmentOverrides(securityOptions);
-        configureSecurity?.Invoke(securityOptions);
-
-        var assetOptions = new AssetPipelineOptions { IsDevelopment = securityOptions.IsDevelopment };
-        configureAssets?.Invoke(assetOptions);
-
         var blobOptions = new BlobStoreOptions();
         configureBlobs?.Invoke(blobOptions);
 
-        services.AddSingleton(securityOptions);
-        services.AddSingleton(assetOptions);
+        services.AddSingleton(sp =>
+        {
+            var securityOptions = new CailsSecurityOptions();
+            var appOptions = sp.GetService<CailsAppOptions>();
+            var allowDev = appOptions?.AllowDevServerOverride ?? DevOverridePolicy.IsEntryAssemblyDebugBuild();
+            if (allowDev)
+            {
+                if (DevOverridePolicy.IsLoopbackHttpUri(appOptions?.DevServerUri))
+                {
+                    DevOverridePolicy.ApplySecurityOverrides(securityOptions, appOptions!.DevServerUri!);
+                }
+                else if (DevOverridePolicy.IsLoopbackHttpUri(Environment.GetEnvironmentVariable("CAILS_DEV_URL"), out var envDevUri))
+                {
+                    DevOverridePolicy.ApplySecurityOverrides(securityOptions, envDevUri);
+                }
+            }
+
+            configureSecurity?.Invoke(securityOptions);
+            return securityOptions;
+        });
+
+        services.AddSingleton(sp =>
+        {
+            var securityOptions = sp.GetRequiredService<CailsSecurityOptions>();
+            var assetOptions = new AssetPipelineOptions { IsDevelopment = securityOptions.IsDevelopment };
+            configureAssets?.Invoke(assetOptions);
+            return assetOptions;
+        });
+
         services.AddSingleton(blobOptions);
         services.AddSingleton(assetProvider);
         services.AddSingleton<IBlobStore>(sp => new BlobStore(sp.GetRequiredService<BlobStoreOptions>(), sp.GetService<TimeProvider>()));
@@ -101,41 +122,5 @@ public static class CailsBridgeServiceCollectionExtensions
         return Directory.Exists(wwwroot)
             ? new PhysicalDirectoryAssetProvider(wwwroot)
             : new InMemoryAssetProvider([]);
-    }
-
-    private static void ApplyDevEnvironmentOverrides(CailsSecurityOptions options)
-    {
-        var devUrlRaw = Environment.GetEnvironmentVariable("CAILS_DEV_URL");
-        if (string.IsNullOrWhiteSpace(devUrlRaw)
-            || !Uri.TryCreate(devUrlRaw, UriKind.Absolute, out var devUri)
-            || (!string.Equals(devUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(devUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
-        {
-            return;
-        }
-
-        options.IsDevelopment = true;
-        options.EnableDevTools = true;
-        options.IncludeExceptionDetails = true;
-
-        var normalized = BridgeSecurityGuard.NormalizeOrigin(devUri);
-        if (!string.IsNullOrEmpty(normalized))
-        {
-            options.AllowedMessageOrigins.Add(normalized);
-            options.AllowedNavigationOrigins.Add(normalized);
-        }
-
-        if (string.Equals(devUri.Host, "127.0.0.1", StringComparison.Ordinal))
-        {
-            var alt = $"{devUri.Scheme.ToLowerInvariant()}://localhost:{devUri.Port}";
-            options.AllowedMessageOrigins.Add(alt);
-            options.AllowedNavigationOrigins.Add(alt);
-        }
-        else if (string.Equals(devUri.Host, "localhost", StringComparison.OrdinalIgnoreCase))
-        {
-            var alt = $"{devUri.Scheme.ToLowerInvariant()}://127.0.0.1:{devUri.Port}";
-            options.AllowedMessageOrigins.Add(alt);
-            options.AllowedNavigationOrigins.Add(alt);
-        }
     }
 }

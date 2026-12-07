@@ -111,9 +111,43 @@ public sealed class GeneratedBindingsRoundTripTests(ITestOutputHelper output)
                   assertEq(echoedScalars.calendarDate, "2026-12-06", "DateOnly");
                   assertEq(echoedScalars.correlationId, "12345678-1234-1234-1234-123456789abc", "Guid");
 
-                  // 15. [CailsInt64AsString] > 53-bit precision preserved as string
+                  // 15. [CailsInt64AsString] > 53-bit precision preserved as string (signed long & unsigned ulong + Int128/UInt128)
                   const bigOut = await RoundTripService.echoBigInt("9223372036854775800");
                   assertEq(bigOut, "9223372036854775801", "Int64AsString");
+
+                  const bigUOut = await RoundTripService.echoBigUInt("18446744073709551615");
+                  assertEq(bigUOut, "18446744073709551615", "UInt64AsString max");
+
+                  const i128Out = await RoundTripService.echoInt128("170141183460469231731687303715884105727");
+                  assertEq(i128Out, "170141183460469231731687303715884105727", "Int128 string");
+
+                  const u128Out = await RoundTripService.echoUInt128("340282366920938463463374607431768211455");
+                  assertEq(u128Out, "340282366920938463463374607431768211455", "UInt128 string");
+
+                  // 15b. { get; init; } + required + byte[] + ReadOnlyMemory<byte> + ulong DTO round-trip
+                  const initDto = await RoundTripService.echoInitRequiredDto({
+                    requiredName: "alpha",
+                    optionalInit: "beta",
+                    rawBytes: new Uint8Array([9, 8, 7]),
+                    sliceBytes: new Uint8Array([1, 2, 3, 4]),
+                    unsignedId: "18446744073709551615",
+                  });
+                  assertEq(initDto.requiredName, "alpha", "init requiredName");
+                  assertEq(initDto.optionalInit, "beta", "init optionalInit");
+                  assertEq(initDto.rawBytes instanceof Uint8Array, true, "dto byte[] instanceof Uint8Array");
+                  assertEq(Array.from(initDto.rawBytes), [9, 8, 7], "dto byte[] content");
+                  assertEq(initDto.sliceBytes instanceof Uint8Array, true, "dto ReadOnlyMemory<byte> instanceof Uint8Array");
+                  assertEq(Array.from(initDto.sliceBytes), [1, 2, 3, 4], "dto ReadOnlyMemory<byte> content");
+                  assertEq(initDto.unsignedId, "18446744073709551615", "dto ulong as string");
+
+                  // 15c. Nullable value-type returns (Task<int?> & IAsyncEnumerable<int?>)
+                  assertEq(await RoundTripService.echoNullableIntAsync(42), 42, "Task<int?> value");
+                  assertEq(await RoundTripService.echoNullableIntAsync(null), null, "Task<int?> null");
+                  const nullableStream: (number | null)[] = [];
+                  for await (const nv of RoundTripService.streamNullableIntsAsync()) {
+                    nullableStream.push(nv);
+                  }
+                  assertEq(nullableStream, [10, null, 30], "IAsyncEnumerable<int?>");
 
                   // 16-17. byte[] and ReadOnlyMemory<byte> <-> Uint8Array
                   const rev = await RoundTripService.reverseBytes(new Uint8Array([1, 2, 3, 4]));

@@ -52,7 +52,7 @@ public sealed class PackageCommand : ICliCommand
         Directory.CreateDirectory(outDir);
 
         var arch = options.GetValue("arch") ?? (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64");
-        var version = options.GetValue("version") ?? (string.IsNullOrWhiteSpace(manifest.Version) ? "0.1.0" : manifest.Version);
+        var version = options.GetValue("version") ?? (string.IsNullOrWhiteSpace(manifest.Version) ? "0.3.0" : manifest.Version);
         var description = options.GetValue("description") ?? $"{manifest.Name} desktop application powered by Cails";
         var iconPath = options.GetValue("icon");
         var slug = TemplateTokenSubstitutor.ToPackageSlug(manifest.Name);

@@ -108,7 +108,8 @@ internal static class ReferencedAssemblyScanner
         => assembly.Modules.Any(m => m.ReferencedAssemblies.Any(r => string.Equals(r.Name, "Cails.Core", StringComparison.Ordinal)));
 
     private static bool IsSkippedFrameworkAssembly(string name)
-        => name.StartsWith("System", StringComparison.Ordinal)
+        => name.StartsWith("System.", StringComparison.Ordinal)
+            || string.Equals(name, "System", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.", StringComparison.Ordinal)
             || name is "mscorlib" or "netstandard" or "Cails.Core" or "Cails.Assets"
             || name.StartsWith("Cails.Platform.", StringComparison.Ordinal)

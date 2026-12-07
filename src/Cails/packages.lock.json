@@ -93,14 +93,14 @@
       "cails.assets": {
         "type": "Project",
         "dependencies": {
-          "Cails.Platform.Abstractions": "[0.1.0, )"
+          "Cails.Platform.Abstractions": "[0.3.0, )"
         }
       },
       "cails.core": {
         "type": "Project",
         "dependencies": {
-          "Cails.Assets": "[0.1.0, )",
-          "Cails.Platform.Abstractions": "[0.1.0, )",
+          "Cails.Assets": "[0.3.0, )",
+          "Cails.Platform.Abstractions": "[0.3.0, )",
           "Microsoft.Extensions.Configuration": "[10.0.15, )",
           "Microsoft.Extensions.Configuration.CommandLine": "[10.0.15, )",
           "Microsoft.Extensions.Configuration.EnvironmentVariables": "[10.0.15, )",
@@ -116,26 +116,26 @@
       "cails.platform.linux": {
         "type": "Project",
         "dependencies": {
-          "Cails.Platform.Abstractions": "[0.1.0, )"
+          "Cails.Platform.Abstractions": "[0.3.0, )"
         }
       },
       "cails.platform.macos": {
         "type": "Project",
         "dependencies": {
-          "Cails.Platform.Abstractions": "[0.1.0, )"
+          "Cails.Platform.Abstractions": "[0.3.0, )"
         }
       },
       "cails.platform.mock": {
         "type": "Project",
         "dependencies": {
-          "Cails.Core": "[0.1.0, )",
-          "Cails.Platform.Abstractions": "[0.1.0, )"
+          "Cails.Core": "[0.3.0, )",
+          "Cails.Platform.Abstractions": "[0.3.0, )"
         }
       },
       "cails.platform.windows": {
         "type": "Project",
         "dependencies": {
-          "Cails.Platform.Abstractions": "[0.1.0, )"
+          "Cails.Platform.Abstractions": "[0.3.0, )"
         }
       },
       "Microsoft.Extensions.Configuration": {

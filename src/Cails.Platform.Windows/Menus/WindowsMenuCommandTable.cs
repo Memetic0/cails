@@ -9,13 +9,20 @@ namespace Cails.Platform.Windows.Menus;
 /// </summary>
 public sealed class WindowsMenuCommandTable
 {
-    private const uint BaseCommandId = 0x8000;
+    private readonly uint _baseCommandId;
     private readonly Dictionary<string, uint> _idToCommand = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, MenuItemDefinition> _commandToItem = [];
     private readonly Dictionary<uint, bool> _enabled = [];
     private readonly Dictionary<uint, bool> _checked = [];
     private readonly Dictionary<(AcceleratorModifiers Modifiers, ushort VirtualKey), uint> _accelerators = [];
-    private uint _nextCommandId = BaseCommandId;
+    private uint _nextCommandId;
+
+    /// <summary>Initializes a new instance of the <see cref="WindowsMenuCommandTable"/> class.</summary>
+    public WindowsMenuCommandTable(uint baseCommandId = 0x8000)
+    {
+        _baseCommandId = baseCommandId;
+        _nextCommandId = baseCommandId;
+    }
 
     /// <summary>Gets the number of registered command items.</summary>
     public int Count => _commandToItem.Count;
@@ -29,7 +36,7 @@ public sealed class WindowsMenuCommandTable
         _enabled.Clear();
         _checked.Clear();
         _accelerators.Clear();
-        _nextCommandId = BaseCommandId;
+        _nextCommandId = _baseCommandId;
         IndexRecursive(menu.Items);
     }
 
@@ -81,6 +88,27 @@ public sealed class WindowsMenuCommandTable
     /// <summary>Dispatches a parsed Windows keyboard shortcut if bound to an enabled item.</summary>
     public bool TryDispatchAccelerator(AcceleratorModifiers modifiers, ushort virtualKey)
         => _accelerators.TryGetValue((modifiers, virtualKey), out var cmd) && TryDispatchCommandId(cmd);
+
+    /// <summary>Materializes a Win32 <c>HACCEL</c> accelerator table for registered shortcuts when on Windows.</summary>
+    public unsafe nint BuildNativeAcceleratorTable()
+    {
+        if (!OperatingSystem.IsWindows() || _accelerators.Count == 0) { return 0; }
+        var entries = new Interop.Types.Win32Accel[_accelerators.Count];
+        var idx = 0;
+        foreach (var ((mods, vk), cmd) in _accelerators)
+        {
+            byte fVirt = 0x01; // FVIRTKEY
+            if (mods.HasFlag(AcceleratorModifiers.Ctrl)) { fVirt |= 0x08; }
+            if (mods.HasFlag(AcceleratorModifiers.Alt)) { fVirt |= 0x10; }
+            if (mods.HasFlag(AcceleratorModifiers.Shift)) { fVirt |= 0x04; }
+            entries[idx++] = new Interop.Types.Win32Accel { FVirt = fVirt, Key = vk, Cmd = (ushort)cmd };
+        }
+
+        fixed (Interop.Types.Win32Accel* ptr = entries)
+        {
+            return User32Interop.CreateAcceleratorTableW(ptr, entries.Length);
+        }
+    }
 
     /// <summary>Materializes a Win32 <c>HMENU</c> tree when running on Windows.</summary>
     public nint BuildNativeMenu(IReadOnlyList<MenuItemDefinition> items, bool isPopup)

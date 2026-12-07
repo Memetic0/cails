@@ -91,6 +91,16 @@ public abstract record GeoShape;
 public sealed record CircleGeo(double Radius) : GeoShape;
 public sealed record RectGeo(double Width, double Height) : GeoShape;
 
+public sealed class InitRequiredBinaryDto
+{
+    public required string RequiredName { get; init; }
+    public string OptionalInit { get; init; } = string.Empty;
+    public required byte[] RawBytes { get; init; }
+    public ReadOnlyMemory<byte> SliceBytes { get; init; }
+    [CailsInt64AsString]
+    public ulong UnsignedId { get; init; }
+}
+
 public sealed record ScalarBundle(
     bool Flag,
     string Text,
@@ -117,6 +127,29 @@ public sealed class RoundTripService
 
     [return: CailsInt64AsString]
     public long EchoBigInt([CailsInt64AsString] long bigId) { _invocations++; return bigId + 1; }
+
+    [return: CailsInt64AsString]
+    public ulong EchoBigUInt([CailsInt64AsString] ulong bigId) { _invocations++; return bigId; }
+
+    public Int128 EchoInt128(Int128 value) { _invocations++; return value; }
+
+    public UInt128 EchoUInt128(UInt128 value) { _invocations++; return value; }
+
+    public InitRequiredBinaryDto EchoInitRequiredDto(InitRequiredBinaryDto input) { _invocations++; return input; }
+
+    public Task<int?> EchoNullableIntAsync(int? value) { _invocations++; return Task.FromResult(value); }
+
+    public async IAsyncEnumerable<int?> StreamNullableIntsAsync([EnumeratorCancellation] CancellationToken ct = default)
+    {
+        _invocations++;
+        int?[] vals = [10, null, 30];
+        foreach (var v in vals)
+        {
+            ct.ThrowIfCancellationRequested();
+            await Task.Yield();
+            yield return v;
+        }
+    }
 
     public byte[] ReverseBytes(byte[] data)
     {

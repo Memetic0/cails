@@ -8,7 +8,7 @@ namespace Cails.Cli.Parsing;
 public sealed class CliApplication
 {
     /// <summary>Current Cails CLI version string.</summary>
-    public const string Version = "0.1.0";
+    public const string Version = "0.3.0";
 
     private readonly IReadOnlyDictionary<string, ICliCommand> _commands;
 

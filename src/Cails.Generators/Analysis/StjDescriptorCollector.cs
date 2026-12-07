@@ -32,18 +32,19 @@ internal sealed class StjDescriptorCollector
                     string.Empty, null, null, EquatableArray<StjCtorParamModel>.Empty,
                     EquatableArray<StjObjectPropModel>.Empty, EquatableArray<PolymorphicVariantModel>.Empty);
             }
-
             return propName;
         }
-
         var core = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
-        if ((core is IArrayTypeSymbol byteArr && byteArr.ElementType.SpecialType == SpecialType.System_Byte)
-            || (core is INamedTypeSymbol romNt && string.Equals(romNt.OriginalDefinition.ToDisplayString(), "System.ReadOnlyMemory<T>", StringComparison.Ordinal) && romNt.TypeArguments.Length == 1 && romNt.TypeArguments[0].SpecialType == SpecialType.System_Byte))
+        if (core is IArrayTypeSymbol byteArr && byteArr.ElementType.SpecialType == SpecialType.System_Byte)
         {
             RegisterScalar("Type_ByteArray", "global::System.Byte[]", "ByteArrayConverter");
             return "Type_ByteArray";
         }
-
+        if (core is INamedTypeSymbol romNt && string.Equals(romNt.OriginalDefinition.ToDisplayString(), "System.ReadOnlyMemory<T>", StringComparison.Ordinal) && romNt.TypeArguments.Length == 1 && romNt.TypeArguments[0].SpecialType == SpecialType.System_Byte)
+        {
+            RegisterScalar("Type_ReadOnlyMemory_Byte", "global::System.ReadOnlyMemory<byte>", "ReadOnlyMemoryByteConverter");
+            return "Type_ReadOnlyMemory_Byte";
+        }
         var csClosed = core.ToDisplayString(GlobalFormat);
         var scalarConv = ScalarTypeMapper.GetStjConverterName(core, csClosed);
         if (scalarConv is not null)

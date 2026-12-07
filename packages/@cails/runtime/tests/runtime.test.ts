@@ -47,7 +47,7 @@ function createLoopbackTransport() {
 
 describe("@cails/runtime binary gRPC + Protobuf + Mediator", () => {
   test("exports version, Protobuf writer/reader round-trips all scalar and nested types", () => {
-    expect(CAILS_RUNTIME_VERSION).toBe("0.2.0");
+    expect(CAILS_RUNTIME_VERSION).toBe("0.3.0");
 
     const w = new ProtoWriter()
       .writeBoolField(1, true)

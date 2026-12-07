@@ -162,7 +162,7 @@ internal static class CSharpMethodInvokerEmitter
 
         if (type.IsNullable)
         {
-            sb.Append($"{indent}if ({varExpr} is not null) {{ CailsGeneratedProtoCodecs.WriteField_{type.JsonTypePropertyName}(w, 1, {varExpr}); }}\n");
+            sb.Append($"{indent}if ({varExpr} is {{ }} __val) {{ CailsGeneratedProtoCodecs.WriteField_{type.JsonTypePropertyName}(w, 1, __val); }}\n");
             return;
         }
 

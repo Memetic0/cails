@@ -75,7 +75,9 @@ internal static class TypeScriptServiceEmitter
         {
             var tag = p.FieldTag.ToString(CultureInfo.InvariantCulture);
             var writeStmt = p.Type.IsInt64AsString
-                ? $"w.writeInt64Field({tag}, {p.TsName})"
+                ? (p.Type.StjTargetType == "global::System.UInt64"
+                    ? $"w.writeUInt64Field({tag}, {p.TsName})"
+                    : $"w.writeInt64Field({tag}, {p.TsName})")
                 : p.Type.IsByteBuffer
                     ? $"w.writeBytesField({tag}, {p.TsName})"
                     : $"writeField_{p.Type.JsonTypePropertyName}(w, {tag}, {p.TsName})";
@@ -94,7 +96,7 @@ internal static class TypeScriptServiceEmitter
     {
         if (ret is null) { return "() => undefined as void"; }
         var readExpr = ret.IsInt64AsString
-            ? "r.readInt64String()"
+            ? (ret.StjTargetType == "global::System.UInt64" ? "r.readUInt64String()" : "r.readInt64String()")
             : ret.IsByteBuffer
                 ? "r.readBytes()"
                 : $"readField_{ret.JsonTypePropertyName}(r)";

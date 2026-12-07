@@ -1,10 +1,13 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Cails.Assets.Blobs;
+using Cails.Assets.Pipeline.Types;
 using Cails.Conformance.Tests.Harness;
 using Cails.Core.Bridge.Hosting;
 using Cails.Core.Bridge.Invocation;
 using Cails.Core.Bridge.Protobuf;
+using Cails.Core.Bridge.Protocol;
+using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.DependencyInjection;
 using Cails.Core.Desktop;
 using Cails.Core.Exceptions;
@@ -197,6 +200,95 @@ public sealed class LinuxWebKitConformanceTests(ITestOutputHelper output)
         var medianLatencyMs = root.GetProperty("medianLatencyMs").GetDouble();
         output.WriteLine($"Linux WebKit2GTK median binary gRPC latency: {medianLatencyMs:F3} ms");
         Assert.True(medianLatencyMs < 15.0, $"Expected low in-memory gRPC latency, got {medianLatencyMs:F3} ms.");
+    }
+
+    [Fact]
+    public async Task LiveLinuxWebKit2GtkBlocksSubframeBridgeInjectionAndForgedRpc()
+    {
+        if (!OperatingSystem.IsLinux()) { return; }
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+        {
+            output.WriteLine("Skipping live GTK/WebKit2GTK iframe isolation test: neither DISPLAY nor WAYLAND_DISPLAY is set.");
+            return;
+        }
+
+        var reportTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secretPingCalls = 0;
+
+        var forgedFrame = GrpcEnvelopeCodec.Serialize(new GrpcEnvelopePayload(
+            Id: "forged-subframe-call",
+            Kind: GrpcWireKind.UnaryCall,
+            Path: "/Math/SecretPing",
+            GrpcFrame: GrpcFrameCodec.PackDataFrame(ReadOnlySpan<byte>.Empty)));
+
+        var assets = ConformanceAssets.CreateIframeIsolationProvider(forgedFrame);
+        var builder = CailsApp.CreateBuilder();
+        builder.UsePlatform(new LinuxPlatformHost());
+        builder.Services.AddCailsBridge(
+            assets,
+            configureAssets: opts => opts.ContentSecurityPolicy =
+                "default-src 'self' data: blob: cails:; script-src 'self' cails: 'unsafe-inline' data:; frame-src 'self' cails: data:;");
+        await using var app = builder.Build();
+
+        _ = app.Services.GetRequiredService<IBridgeHost>();
+        var registry = app.Services.GetRequiredService<IServiceInvokerRegistry>();
+
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("Math", "SecretPing", (_, _) =>
+        {
+            Interlocked.Increment(ref secretPingCalls);
+            return ValueTask.FromResult<ReadOnlyMemory<byte>>(EncodeInt(1));
+        }));
+
+        registry.Register(DelegateServiceMethodInvoker.CreateUnary("Conformance", "Report", (req, _) =>
+        {
+            reportTcs.TrySetResult(DesktopProtoCodecs.DecodeString(req.Span));
+            return ValueTask.FromResult<ReadOnlyMemory<byte>>(DesktopProtoCodecs.EncodeBool(true));
+        }));
+
+        app.OnReady(async ct =>
+        {
+            _ = await app.Windows.CreateMainAsync(new WindowOptions("Iframe Isolation Main")
+            {
+                Width = 500,
+                Height = 400,
+                InitialUri = new Uri("cails://app/index.html"),
+            }, "main", ct).ConfigureAwait(false);
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+            try
+            {
+                _ = await reportTcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                app.Quit(0);
+            }
+        });
+
+        using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var exitCode = await app.RunAsync(runCts.Token);
+
+        Assert.Equal(0, exitCode);
+        Assert.True(reportTcs.Task.IsCompletedSuccessfully, "Iframe isolation parent script did not report within timeout.");
+
+        var reportJson = await reportTcs.Task;
+        output.WriteLine($"WebKit2GTK Iframe Isolation Report: {reportJson}");
+
+        using var doc = JsonDocument.Parse(reportJson);
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("topHasBridge").GetBoolean());
+
+        var subframes = root.GetProperty("subframes");
+        foreach (var kind in new[] { "same-origin", "sandboxed" })
+        {
+            Assert.True(subframes.TryGetProperty(kind, out var sub), $"Subframe '{kind}' did not execute.");
+            Assert.False(sub.GetProperty("hasBridge").GetBoolean(), $"Subframe '{kind}' must NOT have window.__cails injected.");
+            Assert.True(sub.GetProperty("posted").GetBoolean(), $"Subframe '{kind}' should have attempted webkit postMessage.");
+        }
+
+        Assert.Equal(0, Volatile.Read(ref secretPingCalls));
     }
 
     private static async IAsyncEnumerable<ReadOnlyMemory<byte>> ProduceRangeAsync(

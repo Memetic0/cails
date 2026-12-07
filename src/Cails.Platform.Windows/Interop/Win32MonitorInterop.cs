@@ -6,6 +6,11 @@ namespace Cails.Platform.Windows.Interop;
 internal static unsafe partial class Win32MonitorInterop
 {
     internal const uint MonitorInfoPrimary = 1;
+    internal const uint MonitorDefaultToPrimary = 1;
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    internal static partial nint MonitorFromWindow(nint hwnd, uint dwFlags);
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

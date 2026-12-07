@@ -1,4 +1,5 @@
 using Cails.Cli.Manifest;
+using Cails.Cli.Manifest.Types;
 using Cails.Cli.Parsing;
 using Cails.Cli.Tests.Helpers;
 using Xunit;
@@ -99,5 +100,75 @@ public sealed class ManifestValidationAndDiscoveryTests
         {
             CliTestHarness.DeleteDirBestEffort(dir);
         }
+    }
+
+    [Fact]
+    public void ManifestValidatorRejectsEscapingRootedAndOverlappingPaths()
+    {
+        var dir = CliTestHarness.CreateTempDir("cails-manifest-paths");
+        try
+        {
+            var manifestPath = Path.Combine(dir, "cails.json");
+
+            var escaping = new CailsProjectManifest
+            {
+                Name = "PathTest",
+                Identifier = "com.example.pathtest",
+                Version = "1.0.0",
+                Backend = new BackendManifestInfo { Project = "../../outside/App.csproj" },
+                Frontend = new FrontendManifestInfo
+                {
+                    Dir = "../outside",
+                    PackageManager = "pnpm",
+                    BuildCommand = "pnpm build",
+                    DevCommand = "pnpm dev",
+                    DistDir = "/tmp/evil-dist",
+                    BindingsOutDir = "../outside/bindings",
+                },
+            };
+
+            var res1 = ManifestValidator.Validate(manifestPath, escaping);
+            Assert.False(res1.IsValid);
+            Assert.Contains(res1.Errors, e => e.Contains("$.backend.project", StringComparison.Ordinal));
+            Assert.Contains(res1.Errors, e => e.Contains("$.frontend.dir", StringComparison.Ordinal));
+            Assert.Contains(res1.Errors, e => e.Contains("$.frontend.distDir", StringComparison.Ordinal));
+            Assert.Contains(res1.Errors, e => e.Contains("$.frontend.bindingsOutDir", StringComparison.Ordinal));
+
+            var overlapping = new CailsProjectManifest
+            {
+                Name = "PathTest",
+                Identifier = "com.example.pathtest",
+                Version = "1.0.0",
+                Backend = new BackendManifestInfo { Project = "src/App.csproj" },
+                Frontend = new FrontendManifestInfo
+                {
+                    Dir = "frontend",
+                    PackageManager = "pnpm",
+                    BuildCommand = "pnpm build",
+                    DevCommand = "pnpm dev",
+                    DistDir = "frontend/dist",
+                    BindingsOutDir = "frontend",
+                },
+            };
+
+            var res2 = ManifestValidator.Validate(manifestPath, overlapping);
+            Assert.False(res2.IsValid);
+            Assert.Contains(res2.Errors, e => e.Contains("$.frontend.bindingsOutDir", StringComparison.Ordinal));
+        }
+        finally
+        {
+            CliTestHarness.DeleteDirBestEffort(dir);
+        }
+    }
+
+    [Theory]
+    [InlineData("MarkdownNotes")]
+    [InlineData("SystemMonitor")]
+    public void ShowcaseSampleManifestsPassValidation(string sampleName)
+    {
+        var sampleDir = Path.Combine(CliTestHarness.FindRepoRoot(), "samples", sampleName);
+        var loaded = ManifestLocator.Load(sampleDir);
+        Assert.True(loaded.IsValid, $"Sample '{sampleName}' manifest failed validation: {string.Join("; ", loaded.Errors)}");
+        Assert.Equal(sampleName, loaded.Manifest!.Name);
     }
 }

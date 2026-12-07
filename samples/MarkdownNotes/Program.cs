@@ -7,30 +7,37 @@ using Cails.Core.Bridge.Protocol;
 using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.DependencyInjection;
 using Cails.Core.Hosting;
+using Cails.Hosting;
+using Cails.Platform.Abstractions.Tray;
 using Cails.Platform.Abstractions.Tray.Types;
 using Cails.Platform.Abstractions.Windowing.Types;
-using Cails.Platform.Mock.Hosting;
 using Cails.Platform.Mock.Windowing;
 using Microsoft.Extensions.DependencyInjection;
 
 var isSmoke = args.Contains("--smoke", StringComparer.Ordinal);
+var useMock = isSmoke
+    || args.Contains("--headless-mock", StringComparer.Ordinal)
+    || string.Equals(Environment.GetEnvironmentVariable("CAILS_HEADLESS_MOCK"), "1", StringComparison.Ordinal);
+
 var builder = CailsApp.CreateBuilder(args);
 builder.Options.ApplicationName = "MarkdownNotes";
 builder.Options.ApplicationId = "com.cails.samples.markdown_notes";
-
-var mockHost = new MockPlatformHost();
-builder.UsePlatform(mockHost);
+builder.UseDefaultPlatform(forceHeadlessMock: useMock);
 builder.Services.AddCailsBridge();
 builder.AddGeneratedServices();
 
 await using var app = builder.Build();
 _ = app.Services.GetRequiredService<IBridgeHost>();
 
-using var tray = await app.Dispatcher.InvokeAsync(
-    () => app.Tray.Create(new TrayOptions("Cails Markdown Notes", new byte[] { 0x89, 0x50, 0x4E, 0x47 })));
+// Valid 1x1 RGBA PNG icon payload so GTK/Win32/AppKit tray backends decode cleanly.
+byte[] trayIconPng = Convert.FromBase64String(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
 if (isSmoke)
 {
+    using var smokeTray = await app.Dispatcher.InvokeAsync(
+        () => app.Tray.Create(new TrayOptions("Cails Markdown Notes", trayIconPng)));
+
     var pipeline = app.Services.GetRequiredService<IAssetPipeline>();
     var htmlRes = await pipeline.HandleAsync(new AssetRequest("GET", new Uri("cails://app/index.html"), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)));
     if (htmlRes.StatusCode != 200 || htmlRes.Body.Length == 0)
@@ -72,10 +79,23 @@ if (isSmoke)
     return 0;
 }
 
+ITrayHandle? trayHandle = null;
 app.OnReady(async ct =>
 {
-    await app.Windows.CreateMainAsync(new WindowOptions("MarkdownNotes", Width: 1120, Height: 760, InitialUri: app.Options.ResolveInitialUri()), ct: ct);
-    app.Quit(0);
+    trayHandle = await app.Dispatcher.InvokeAsync(
+        () => app.Tray.Create(new TrayOptions("Cails Markdown Notes", trayIconPng)), ct);
+    await app.Windows.CreateMainAsync(
+        new WindowOptions("MarkdownNotes", Width: 1120, Height: 760, InitialUri: app.Options.ResolveInitialUri()), ct: ct);
 });
 
-return await app.RunAsync();
+app.OnShutdown(_ =>
+{
+    trayHandle?.Dispose();
+    return ValueTask.CompletedTask;
+});
+
+using var shutdownCts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdownCts.Cancel(); app.Quit(0); };
+AppDomain.CurrentDomain.ProcessExit += (_, _) => { shutdownCts.Cancel(); app.Quit(0); };
+
+return await app.RunAsync(shutdownCts.Token);
