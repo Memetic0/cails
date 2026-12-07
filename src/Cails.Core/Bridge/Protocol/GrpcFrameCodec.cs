@@ -37,6 +37,11 @@ public static class GrpcFrameCodec
 
         var span = grpcFrame.Span;
         var flags = span[0];
+        if (flags != DataFlag)
+        {
+            throw new FormatException($"Unsupported gRPC frame flag 0x{flags:X2}; compressed frames are not supported.");
+        }
+
         var declaredLen = BinaryPrimitives.ReadUInt32BigEndian(span.Slice(1, 4));
         if (declaredLen != (uint)(grpcFrame.Length - HeaderSize))
         {

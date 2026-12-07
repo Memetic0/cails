@@ -29,16 +29,31 @@ public static class FileDropUriParser
 
             if (Uri.TryCreate(line, UriKind.Absolute, out var uri) && uri.IsFile)
             {
-                var rawPath = uri.IsUnc && string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase)
-                    ? uri.AbsolutePath
-                    : uri.LocalPath;
+                string rawPath;
+                if (uri.IsUnc || !string.IsNullOrEmpty(uri.Host))
+                {
+                    if (!string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    rawPath = uri.AbsolutePath;
+                }
+                else
+                {
+                    rawPath = uri.LocalPath;
+                }
+
                 var localPath = Uri.UnescapeDataString(rawPath);
-                if (!string.IsNullOrWhiteSpace(localPath))
+                if (!string.IsNullOrWhiteSpace(localPath)
+                    && !localPath.StartsWith("//", StringComparison.Ordinal)
+                    && !localPath.StartsWith("\\\\", StringComparison.Ordinal))
                 {
                     paths.Add(localPath);
                 }
             }
-            else if (line.StartsWith('/') || (line.Length > 2 && line[1] == ':'))
+            else if ((line.StartsWith('/') && !line.StartsWith("//", StringComparison.Ordinal))
+                || (line.Length > 2 && char.IsAsciiLetter(line[0]) && line[1] == ':'))
             {
                 paths.Add(line);
             }

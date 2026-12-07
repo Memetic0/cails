@@ -27,6 +27,7 @@ export class CailsRuntimeClient {
   private readonly pendingStreams = new Map<string, PendingStream>();
   private readonly unsubscribeTransport: () => void;
   private nextCallSeq = 0;
+  private disposed = false;
 
   public readonly mediator: MediatorClient;
   public readonly ProtoWriter = ProtoWriter;
@@ -39,10 +40,32 @@ export class CailsRuntimeClient {
   }
 
   public dispose(): void {
+    if (this.disposed) { return; }
+    this.disposed = true;
     this.unsubscribeTransport();
+
+    const disposedPayload: GrpcErrorPayload = {
+      status: GrpcStatusCode.Cancelled,
+      code: "CLIENT_DISPOSED",
+      msg: "The Cails runtime client was disposed.",
+    };
+
+    for (const pending of Array.from(this.pendingCalls.values())) {
+      pending.cleanup();
+      pending.reject(new CailsError(disposedPayload));
+    }
+    this.pendingCalls.clear();
+
+    for (const stream of Array.from(this.pendingStreams.values())) {
+      stream.end(disposedPayload);
+    }
+    this.pendingStreams.clear();
   }
 
   public unaryRaw(path: string, requestBytes: Uint8Array = EMPTY_BYTES, options?: CallOptions): Promise<Uint8Array> {
+    if (this.disposed) {
+      return Promise.reject(new CailsError({ status: GrpcStatusCode.Cancelled, code: "CLIENT_DISPOSED", msg: "The Cails runtime client was disposed." }));
+    }
     if (options?.signal?.aborted) {
       return Promise.reject(new CailsError({ status: GrpcStatusCode.Cancelled, code: "CANCELLED", msg: "The operation was cancelled." }));
     }
@@ -84,12 +107,16 @@ export class CailsRuntimeClient {
   public serverStreamRaw(path: string, requestBytes: Uint8Array = EMPTY_BYTES, options?: CallOptions): AsyncIterable<Uint8Array> {
     const id = `s:${++this.nextCallSeq}`;
     const buffered = new Map<number, Uint8Array>();
+    const waiters: Array<() => void> = [];
     let expectedSeq = 0;
     let ended = false;
     let terminalError: CailsError | null = null;
-    let notifyWaiter: (() => void) | null = null;
 
-    const wake = () => { const cb = notifyWaiter; notifyWaiter = null; cb?.(); };
+    const wake = () => {
+      const batch = waiters.splice(0);
+      for (const fn of batch) { fn(); }
+    };
+
     const onAbort = () => {
       if (!ended) {
         ended = true;
@@ -100,7 +127,10 @@ export class CailsRuntimeClient {
       }
     };
 
-    if (options?.signal?.aborted) {
+    if (this.disposed) {
+      ended = true;
+      terminalError = new CailsError({ status: GrpcStatusCode.Cancelled, code: "CLIENT_DISPOSED", msg: "The Cails runtime client was disposed." });
+    } else if (options?.signal?.aborted) {
       ended = true;
       terminalError = new CailsError({ status: GrpcStatusCode.Cancelled, code: "CANCELLED", msg: "The stream was cancelled." });
     } else {
@@ -134,23 +164,30 @@ export class CailsRuntimeClient {
       }
     };
 
+    const readNext = async (): Promise<IteratorResult<Uint8Array>> => {
+      while (true) {
+        if (buffered.has(expectedSeq)) {
+          const value = buffered.get(expectedSeq)!;
+          buffered.delete(expectedSeq);
+          expectedSeq++;
+          return { done: false, value };
+        }
+        if (ended) {
+          if (terminalError) { throw terminalError; }
+          return { done: true, value: undefined };
+        }
+        await new Promise<void>((resolve) => { waiters.push(resolve); });
+      }
+    };
+
     return {
       [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+        let queue: Promise<unknown> = Promise.resolve();
         return {
-          async next(): Promise<IteratorResult<Uint8Array>> {
-            while (true) {
-              if (buffered.has(expectedSeq)) {
-                const value = buffered.get(expectedSeq)!;
-                buffered.delete(expectedSeq);
-                expectedSeq++;
-                return { done: false, value };
-              }
-              if (ended) {
-                if (terminalError) { throw terminalError; }
-                return { done: true, value: undefined };
-              }
-              await new Promise<void>((resolve) => { notifyWaiter = resolve; });
-            }
+          next(): Promise<IteratorResult<Uint8Array>> {
+            const run = queue.then(readNext, readNext);
+            queue = run.then(() => undefined, () => undefined);
+            return run;
           },
           async return(): Promise<IteratorResult<Uint8Array>> {
             cancelEarly();
@@ -176,10 +213,12 @@ export class CailsRuntimeClient {
   }
 
   private sendCancel(id: string): void {
+    if (this.disposed) { return; }
     this.transport.postMessage(encodeEnvelope({ id, kind: GrpcWireKind.Cancel }));
   }
 
   private handleIncoming(raw: string): void {
+    if (this.disposed) { return; }
     let frame: GrpcEnvelope;
     try { frame = decodeEnvelope(raw); } catch { return; }
 
@@ -189,13 +228,32 @@ export class CailsRuntimeClient {
         if (pending) {
           this.pendingCalls.delete(frame.id);
           pending.cleanup();
-          pending.resolve(frame.grpcFrame ? unpackGrpcFrame(frame.grpcFrame) : EMPTY_BYTES);
+          try {
+            pending.resolve(frame.grpcFrame ? unpackGrpcFrame(frame.grpcFrame) : EMPTY_BYTES);
+          } catch (err) {
+            pending.reject(new CailsError({
+              status: GrpcStatusCode.Internal,
+              code: "PROTOCOL_ERROR",
+              msg: err instanceof Error ? err.message : "Malformed gRPC reply frame.",
+            }));
+          }
         }
         break;
       }
       case GrpcWireKind.StreamData: {
-        const bytes = frame.grpcFrame ? unpackGrpcFrame(frame.grpcFrame) : EMPTY_BYTES;
-        this.pendingStreams.get(frame.id)?.push(frame.seq ?? 0, bytes);
+        const stream = this.pendingStreams.get(frame.id);
+        if (stream) {
+          try {
+            const bytes = frame.grpcFrame ? unpackGrpcFrame(frame.grpcFrame) : EMPTY_BYTES;
+            stream.push(frame.seq ?? 0, bytes);
+          } catch (err) {
+            stream.end({
+              status: GrpcStatusCode.Internal,
+              code: "PROTOCOL_ERROR",
+              msg: err instanceof Error ? err.message : "Malformed gRPC stream frame.",
+            });
+          }
+        }
         break;
       }
       case GrpcWireKind.Trailers: {
@@ -215,7 +273,12 @@ export class CailsRuntimeClient {
       }
       case GrpcWireKind.Notification: {
         if (frame.path) {
-          const bytes = frame.grpcFrame ? unpackGrpcFrame(frame.grpcFrame) : EMPTY_BYTES;
+          let bytes: Uint8Array;
+          try {
+            bytes = frame.grpcFrame ? unpackGrpcFrame(frame.grpcFrame) : EMPTY_BYTES;
+          } catch {
+            return;
+          }
           this.mediator.dispatchIncoming(frame.path, bytes);
         }
         break;

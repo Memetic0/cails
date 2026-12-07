@@ -131,11 +131,17 @@ public sealed class WindowsWebViewHandle : IWebViewHandle, IDisposable
 
     internal void ResizeNative(Win32Rect bounds) => _comBridge?.SetBounds(bounds);
 
-    internal bool RaiseNavigationStartingFromNative(Uri targetUri)
+    internal bool RaiseNavigationStartingFromNative(Uri targetUri, bool isMainFrame = true)
     {
-        var args = new WebViewNavigationStartingEventArgs(_windowId, targetUri, isMainFrame: true);
+        var args = new WebViewNavigationStartingEventArgs(_windowId, targetUri, isMainFrame);
         NavigationStarting?.Invoke(this, args);
         return args.Cancel;
+    }
+
+    internal void NavigateFromNative(Uri targetUri)
+    {
+        _currentUri = targetUri;
+        _comBridge?.Navigate(targetUri);
     }
 
     internal async ValueTask<(int StatusCode, string ContentType, string ExtraHeaders, ComMemoryStreamAdapter BodyStream)> HandleWebResourceRequestedWithHeadersAsync(

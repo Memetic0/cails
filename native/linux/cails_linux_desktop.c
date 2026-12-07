@@ -1,6 +1,7 @@
 #include "cails_linux_desktop.h"
 #include "cails_linux_webview.h"
 
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gio/gio.h>
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -246,6 +247,37 @@ int32_t cails_gtk_file_chooser_run(void* chooser_handle, char* out_buf, int32_t 
     return len;
 }
 
+int32_t cails_gtk_file_chooser_run_alloc(void* chooser_handle, char** out_ptr) {
+    if (out_ptr != NULL) { *out_ptr = NULL; }
+    if (chooser_handle == NULL || out_ptr == NULL) { return 0; }
+    gint res = gtk_native_dialog_run(GTK_NATIVE_DIALOG(chooser_handle));
+    if (res != GTK_RESPONSE_ACCEPT) { return 0; }
+
+    GSList* files = gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(chooser_handle));
+    GString* joined = g_string_new(NULL);
+    for (GSList* it = files; it != NULL; it = it->next) {
+        const char* path = (const char*)it->data;
+        if (path != NULL && path[0] != '\0') {
+            if (joined->len > 0) { g_string_append_c(joined, '\0'); }
+            g_string_append(joined, path);
+        }
+        g_free(it->data);
+    }
+    g_slist_free(files);
+
+    int32_t len = (int32_t)joined->len;
+    if (len == 0) {
+        g_string_free(joined, TRUE);
+        return 0;
+    }
+    *out_ptr = g_string_free(joined, FALSE);
+    return len;
+}
+
+void cails_linux_free(void* ptr) {
+    g_free(ptr);
+}
+
 void cails_gtk_file_chooser_destroy(void* chooser_handle) {
     if (chooser_handle != NULL) {
         g_object_unref(G_OBJECT(chooser_handle));
@@ -423,11 +455,26 @@ static void on_drag_data_received(
     CailsFileDropBox* box = (CailsFileDropBox*)user_data;
     gboolean success = FALSE;
     if (box != NULL && box->cb != NULL && sel_data != NULL) {
-        guchar* text = gtk_selection_data_get_text(sel_data);
-        if (text != NULL) {
-            box->cb((const char*)text, (double)x, (double)y, box->user_data);
-            g_free(text);
-            success = TRUE;
+        gchar** uris = gtk_selection_data_get_uris(sel_data);
+        if (uris != NULL) {
+            GString* joined = g_string_new(NULL);
+            for (gsize i = 0; uris[i] != NULL; i++) {
+                if (i > 0) { g_string_append(joined, "\r\n"); }
+                g_string_append(joined, uris[i]);
+            }
+            if (joined->len > 0) {
+                box->cb(joined->str, (double)x, (double)y, box->user_data);
+                success = TRUE;
+            }
+            g_string_free(joined, TRUE);
+            g_strfreev(uris);
+        } else {
+            guchar* text = gtk_selection_data_get_text(sel_data);
+            if (text != NULL) {
+                box->cb((const char*)text, (double)x, (double)y, box->user_data);
+                g_free(text);
+                success = TRUE;
+            }
         }
     }
     gtk_drag_finish(context, success, FALSE, time);
@@ -465,23 +512,36 @@ static const gchar* CAILS_SNI_XML =
     "<node>"
     "  <interface name='org.kde.StatusNotifierItem'>"
     "    <method name='Activate'><arg type='i' name='x' direction='in'/><arg type='i' name='y' direction='in'/></method>"
+    "    <method name='SecondaryActivate'><arg type='i' name='x' direction='in'/><arg type='i' name='y' direction='in'/></method>"
     "    <method name='ContextMenu'><arg type='i' name='x' direction='in'/><arg type='i' name='y' direction='in'/></method>"
     "    <property name='Category' type='s' access='read'/>"
     "    <property name='Id' type='s' access='read'/>"
     "    <property name='Title' type='s' access='read'/>"
     "    <property name='Status' type='s' access='read'/>"
     "    <property name='IconName' type='s' access='read'/>"
+    "    <property name='IconPixmap' type='a(iiay)' access='read'/>"
+    "    <signal name='NewIcon'/>"
+    "    <signal name='NewTitle'/>"
+    "    <signal name='NewToolTip'/>"
     "  </interface>"
     "</node>";
 
+static gint s_sni_seq = 0;
+
 typedef struct {
     GDBusConnection* conn;
+    GCancellable* cancellable;
     guint reg_id;
-    guint own_id;
+    guint watch_id;
     char* id;
     char* title;
     char* tooltip;
-    char* bus_name;
+    char* object_path;
+    uint8_t* icon_argb;
+    int32_t icon_argb_len;
+    int32_t icon_w;
+    int32_t icon_h;
+    GtkWidget* popup_menu;
     int32_t registered;
     cails_tray_click_cb click_cb;
     void* user_data;
@@ -493,8 +553,13 @@ static void on_sni_method_call(
     GDBusMethodInvocation* invocation, gpointer user_data) {
     (void)conn; (void)sender; (void)object_path; (void)interface_name; (void)parameters;
     CailsSniPeer* peer = (CailsSniPeer*)user_data;
-    if (peer != NULL && g_strcmp0(method_name, "Activate") == 0 && peer->click_cb != NULL) {
-        peer->click_cb(peer->user_data);
+    if (peer != NULL) {
+        if (g_strcmp0(method_name, "Activate") == 0 && peer->click_cb != NULL) {
+            peer->click_cb(peer->user_data);
+        } else if ((g_strcmp0(method_name, "ContextMenu") == 0 || g_strcmp0(method_name, "SecondaryActivate") == 0)
+                   && peer->popup_menu != NULL && GTK_IS_MENU(peer->popup_menu)) {
+            gtk_menu_popup_at_pointer(GTK_MENU(peer->popup_menu), NULL);
+        }
     }
     g_dbus_method_invocation_return_value(invocation, NULL);
 }
@@ -506,7 +571,20 @@ static GVariant* on_sni_get_property(
     CailsSniPeer* peer = (CailsSniPeer*)user_data;
     if (g_strcmp0(property_name, "Category") == 0) { return g_variant_new_string("ApplicationStatus"); }
     if (g_strcmp0(property_name, "Status") == 0) { return g_variant_new_string("Active"); }
-    if (g_strcmp0(property_name, "IconName") == 0) { return g_variant_new_string("application-x-executable"); }
+    if (g_strcmp0(property_name, "IconName") == 0) {
+        return g_variant_new_string((peer && peer->icon_argb != NULL) ? "" : "application-x-executable");
+    }
+    if (g_strcmp0(property_name, "IconPixmap") == 0) {
+        GVariantBuilder arr;
+        g_variant_builder_init(&arr, G_VARIANT_TYPE("a(iiay)"));
+        if (peer != NULL && peer->icon_argb != NULL && peer->icon_w > 0 && peer->icon_h > 0) {
+            GBytes* bytes = g_bytes_new(peer->icon_argb, (gsize)peer->icon_argb_len);
+            GVariant* px = g_variant_new_from_bytes(G_VARIANT_TYPE("ay"), bytes, TRUE);
+            g_bytes_unref(bytes);
+            g_variant_builder_add(&arr, "(ii@ay)", peer->icon_w, peer->icon_h, px);
+        }
+        return g_variant_builder_end(&arr);
+    }
     if (g_strcmp0(property_name, "Id") == 0) { return g_variant_new_string(peer && peer->id ? peer->id : "cails"); }
     if (g_strcmp0(property_name, "Title") == 0) { return g_variant_new_string(peer && peer->tooltip ? peer->tooltip : "Cails"); }
     return NULL;
@@ -518,6 +596,67 @@ static const GDBusInterfaceVTable CAILS_SNI_VTABLE = {
     NULL,
     { 0 }
 };
+
+static void on_sni_register_async_done(GObject* source, GAsyncResult* res, gpointer user_data) {
+    GError* err = NULL;
+    GVariant* val = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &err);
+    if (val != NULL) {
+        g_variant_unref(val);
+        CailsSniPeer* peer = (CailsSniPeer*)user_data;
+        if (peer != NULL) { peer->registered = 1; }
+    } else if (err != NULL) {
+        g_error_free(err);
+    }
+}
+
+static void on_sni_watcher_appeared(GDBusConnection* conn, const gchar* name, const gchar* name_owner, gpointer user_data) {
+    (void)name; (void)name_owner;
+    CailsSniPeer* peer = (CailsSniPeer*)user_data;
+    if (peer == NULL || peer->registered != 0 || peer->object_path == NULL) { return; }
+    g_dbus_connection_call(
+        conn,
+        "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher",
+        "org.kde.StatusNotifierWatcher",
+        "RegisterStatusNotifierItem",
+        g_variant_new("(s)", peer->object_path),
+        NULL,
+        G_DBUS_CALL_FLAGS_NONE,
+        250,
+        peer->cancellable,
+        on_sni_register_async_done,
+        peer);
+}
+
+static void on_sni_watcher_vanished(GDBusConnection* conn, const gchar* name, gpointer user_data) {
+    (void)conn; (void)name;
+    CailsSniPeer* peer = (CailsSniPeer*)user_data;
+    if (peer != NULL) { peer->registered = 0; }
+}
+
+static int32_t sni_watcher_has_owner(GDBusConnection* conn) {
+    GError* err = NULL;
+    GVariant* res = g_dbus_connection_call_sync(
+        conn,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        g_variant_new("(s)", "org.kde.StatusNotifierWatcher"),
+        G_VARIANT_TYPE("(b)"),
+        G_DBUS_CALL_FLAGS_NONE,
+        200,
+        NULL,
+        &err);
+    gboolean owned = FALSE;
+    if (res != NULL) {
+        g_variant_get(res, "(b)", &owned);
+        g_variant_unref(res);
+    } else if (err != NULL) {
+        g_error_free(err);
+    }
+    return owned ? 1 : 0;
+}
 
 void* cails_linux_sni_create(
     const char* id,
@@ -531,8 +670,11 @@ void* cails_linux_sni_create(
     peer->id = g_strdup(id != NULL ? id : "cails");
     peer->title = g_strdup(title != NULL ? title : "Cails");
     peer->tooltip = g_strdup(tooltip != NULL ? tooltip : "");
+    gint seq = g_atomic_int_add(&s_sni_seq, 1) + 1;
+    peer->object_path = g_strdup_printf("/StatusNotifierItem/%d", seq);
     peer->click_cb = click_cb;
     peer->user_data = user_data;
+    peer->cancellable = g_cancellable_new();
     peer->registered = 0;
 
     GError* err = NULL;
@@ -546,32 +688,40 @@ void* cails_linux_sni_create(
         GDBusNodeInfo* intro = g_dbus_node_info_new_for_xml(CAILS_SNI_XML, NULL);
         if (intro != NULL) {
             peer->reg_id = g_dbus_connection_register_object(
-                peer->conn, "/StatusNotifierItem", intro->interfaces[0], &CAILS_SNI_VTABLE, peer, NULL, NULL);
+                peer->conn, peer->object_path, intro->interfaces[0], &CAILS_SNI_VTABLE, peer, NULL, NULL);
             g_dbus_node_info_unref(intro);
         }
 
-        const char* unique = g_dbus_connection_get_unique_name(peer->conn);
-        peer->bus_name = g_strdup(unique != NULL ? unique : "/StatusNotifierItem");
+        if (sni_watcher_has_owner(peer->conn)) {
+            GVariant* res = g_dbus_connection_call_sync(
+                peer->conn,
+                "org.kde.StatusNotifierWatcher",
+                "/StatusNotifierWatcher",
+                "org.kde.StatusNotifierWatcher",
+                "RegisterStatusNotifierItem",
+                g_variant_new("(s)", peer->object_path),
+                NULL,
+                G_DBUS_CALL_FLAGS_NONE,
+                250,
+                NULL,
+                &err);
+            if (res != NULL) {
+                g_variant_unref(res);
+                peer->registered = 1;
+            } else if (err != NULL) {
+                g_error_free(err);
+                peer->registered = 0;
+            }
+        }
 
-        GVariant* res = g_dbus_connection_call_sync(
+        peer->watch_id = g_bus_watch_name_on_connection(
             peer->conn,
             "org.kde.StatusNotifierWatcher",
-            "/StatusNotifierWatcher",
-            "org.kde.StatusNotifierWatcher",
-            "RegisterStatusNotifierItem",
-            g_variant_new("(s)", "/StatusNotifierItem"),
-            NULL,
-            G_DBUS_CALL_FLAGS_NONE,
-            1500,
-            NULL,
-            &err);
-        if (res != NULL) {
-            g_variant_unref(res);
-            peer->registered = 1;
-        } else if (err != NULL) {
-            g_error_free(err);
-            peer->registered = 0;
-        }
+            G_BUS_NAME_WATCHER_FLAGS_NONE,
+            on_sni_watcher_appeared,
+            on_sni_watcher_vanished,
+            peer,
+            NULL);
     }
 
     if (out_registered != NULL) {
@@ -585,6 +735,75 @@ void cails_linux_sni_set_tooltip(void* sni_handle, const char* tooltip) {
     if (peer == NULL) { return; }
     g_free(peer->tooltip);
     peer->tooltip = g_strdup(tooltip != NULL ? tooltip : "");
+    if (peer->conn != NULL && peer->object_path != NULL) {
+        g_dbus_connection_emit_signal(peer->conn, NULL, peer->object_path, "org.kde.StatusNotifierItem", "NewToolTip", NULL, NULL);
+        g_dbus_connection_emit_signal(peer->conn, NULL, peer->object_path, "org.kde.StatusNotifierItem", "NewTitle", NULL, NULL);
+    }
+}
+
+void cails_linux_sni_set_icon(void* sni_handle, const uint8_t* png_bytes, int32_t png_len) {
+    CailsSniPeer* peer = (CailsSniPeer*)sni_handle;
+    if (peer == NULL) { return; }
+    g_free(peer->icon_argb);
+    peer->icon_argb = NULL;
+    peer->icon_argb_len = 0;
+    peer->icon_w = 0;
+    peer->icon_h = 0;
+
+    if (png_bytes != NULL && png_len > 0) {
+        GInputStream* stream = g_memory_input_stream_new_from_data(png_bytes, (gssize)png_len, NULL);
+        GError* err = NULL;
+        GdkPixbuf* pb = gdk_pixbuf_new_from_stream(stream, NULL, &err);
+        g_object_unref(stream);
+        if (err != NULL) { g_error_free(err); }
+        if (pb != NULL) {
+            int w = gdk_pixbuf_get_width(pb);
+            int h = gdk_pixbuf_get_height(pb);
+            int rowstride = gdk_pixbuf_get_rowstride(pb);
+            int channels = gdk_pixbuf_get_n_channels(pb);
+            gboolean has_alpha = gdk_pixbuf_get_has_alpha(pb);
+            const guchar* pixels = gdk_pixbuf_read_pixels(pb);
+            if (w > 0 && h > 0 && channels >= 3 && pixels != NULL) {
+                gsize total = (gsize)w * (gsize)h * 4;
+                uint8_t* argb = (uint8_t*)g_malloc(total);
+                if (argb != NULL) {
+                    for (int y = 0; y < h; y++) {
+                        const guchar* row = pixels + (gsize)y * (gsize)rowstride;
+                        for (int x = 0; x < w; x++) {
+                            const guchar* p = row + (gsize)x * (gsize)channels;
+                            uint8_t* dst = argb + (((gsize)y * (gsize)w + (gsize)x) * 4);
+                            dst[0] = has_alpha ? p[3] : 255;
+                            dst[1] = p[0];
+                            dst[2] = p[1];
+                            dst[3] = p[2];
+                        }
+                    }
+                    peer->icon_argb = argb;
+                    peer->icon_argb_len = (int32_t)total;
+                    peer->icon_w = w;
+                    peer->icon_h = h;
+                }
+            }
+            g_object_unref(pb);
+        }
+    }
+
+    if (peer->conn != NULL && peer->object_path != NULL) {
+        g_dbus_connection_emit_signal(peer->conn, NULL, peer->object_path, "org.kde.StatusNotifierItem", "NewIcon", NULL, NULL);
+    }
+}
+
+void cails_linux_sni_set_menu(void* sni_handle, void* popup_menu) {
+    CailsSniPeer* peer = (CailsSniPeer*)sni_handle;
+    if (peer == NULL) { return; }
+    if (peer->popup_menu != NULL) {
+        gtk_widget_destroy(peer->popup_menu);
+        g_object_unref(peer->popup_menu);
+        peer->popup_menu = NULL;
+    }
+    if (popup_menu != NULL && GTK_IS_MENU(popup_menu)) {
+        peer->popup_menu = GTK_WIDGET(g_object_ref_sink(popup_menu));
+    }
 }
 
 int32_t cails_linux_sni_is_registered(void* sni_handle) {
@@ -595,15 +814,29 @@ int32_t cails_linux_sni_is_registered(void* sni_handle) {
 void cails_linux_sni_destroy(void* sni_handle) {
     CailsSniPeer* peer = (CailsSniPeer*)sni_handle;
     if (peer == NULL) { return; }
+    if (peer->watch_id != 0) {
+        g_bus_unwatch_name(peer->watch_id);
+        peer->watch_id = 0;
+    }
+    if (peer->cancellable != NULL) {
+        g_cancellable_cancel(peer->cancellable);
+        g_object_unref(peer->cancellable);
+        peer->cancellable = NULL;
+    }
     if (peer->conn != NULL) {
         if (peer->reg_id != 0) {
             g_dbus_connection_unregister_object(peer->conn, peer->reg_id);
         }
         g_object_unref(peer->conn);
     }
+    if (peer->popup_menu != NULL) {
+        gtk_widget_destroy(peer->popup_menu);
+        g_object_unref(peer->popup_menu);
+    }
+    g_free(peer->icon_argb);
     g_free(peer->id);
     g_free(peer->title);
     g_free(peer->tooltip);
-    g_free(peer->bus_name);
+    g_free(peer->object_path);
     free(peer);
 }

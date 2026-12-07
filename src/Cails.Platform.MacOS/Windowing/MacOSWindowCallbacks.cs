@@ -75,7 +75,7 @@ internal static unsafe class MacOSWindowCallbacks
                 }
             }
 
-            return 1;
+            return 0;
         }
         catch
         {

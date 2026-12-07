@@ -17,7 +17,7 @@ cd MyDesktopApp
 cails dev
 ```
 
-Build a stripped NativeAOT single binary (`<= 18 MB`, `<= 120 ms` cold start, zero external `wwwroot` files) and package OS installers:
+Build a stripped NativeAOT single binary (`<= 18 MB`, `<= 120 ms` cold start, full globalization enabled by default, compile-time binding metadata stripped, zero external `wwwroot` files) and package OS installers:
 
 ```bash
 cails build

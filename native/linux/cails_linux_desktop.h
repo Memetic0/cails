@@ -62,6 +62,8 @@ void* cails_gtk_file_chooser_create(
     const char* filter_patterns_nl);
 int32_t cails_gtk_file_chooser_get_filter_count(void* chooser_handle);
 int32_t cails_gtk_file_chooser_run(void* chooser_handle, char* out_buf, int32_t out_buf_len);
+int32_t cails_gtk_file_chooser_run_alloc(void* chooser_handle, char** out_ptr);
+void cails_linux_free(void* ptr);
 void cails_gtk_file_chooser_destroy(void* chooser_handle);
 
 void* cails_gtk_message_dialog_create(
@@ -96,6 +98,8 @@ void* cails_linux_sni_create(
     void* user_data,
     int32_t* out_registered);
 void cails_linux_sni_set_tooltip(void* sni_handle, const char* tooltip);
+void cails_linux_sni_set_icon(void* sni_handle, const uint8_t* png_bytes, int32_t png_len);
+void cails_linux_sni_set_menu(void* sni_handle, void* popup_menu);
 int32_t cails_linux_sni_is_registered(void* sni_handle);
 void cails_linux_sni_destroy(void* sni_handle);
 

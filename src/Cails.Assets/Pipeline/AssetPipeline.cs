@@ -58,24 +58,13 @@ public sealed class AssetPipeline : IAssetPipeline
     private async ValueTask<AssetResponse> ServeAssetAsync(AssetRequest request, CancellationToken ct)
     {
         var normalized = AssetPathNormalizer.Normalize(request.Uri, _options.DefaultDocument);
-        if (normalized.IsForbiddenTraversal)
-        {
-            return AssetResponse.Status(403, "Forbidden");
-        }
+        if (normalized.IsForbiddenTraversal) { return AssetResponse.Status(403, "Forbidden"); }
 
-        var (resolvedPath, entry) = await ResolveEntryAsync(normalized.Path, normalized.IsExtensionlessRoute, ct)
-            .ConfigureAwait(false);
-        if (entry is null)
-        {
-            return AssetResponse.Status(404, "Not Found");
-        }
-
-        var rawBody = entry.IsBrotliCompressed
-            ? (ReadOnlyMemory<byte>)BrotliAssetDecoder.Decompress(entry.Content)
-            : entry.Content;
+        var (resolvedPath, entry) = await ResolveEntryAsync(normalized.Path, normalized.IsExtensionlessRoute, ct).ConfigureAwait(false);
+        if (entry is null) { return AssetResponse.Status(404, "Not Found"); }
 
         var contentType = entry.ContentType ?? _mimeResolver.Resolve(resolvedPath);
-        var etag = entry.ETag ?? BrotliAssetDecoder.ComputeETag(rawBody.Span);
+        var etag = entry.ETag ?? BrotliAssetDecoder.ComputeETag(entry.Content.Span);
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["ETag"] = etag,
@@ -96,7 +85,22 @@ public sealed class AssetPipeline : IAssetPipeline
         }
 
         var isHead = string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase);
-        if (request.TryGetHeader("Range", out var rangeHeader))
+        var hasRange = request.TryGetHeader("Range", out var rangeHeader);
+        if (isHead && !hasRange) { return new AssetResponse(200, contentType, ReadOnlyMemory<byte>.Empty, headers); }
+
+        ReadOnlyMemory<byte> rawBody;
+        try
+        {
+            rawBody = entry.IsBrotliCompressed
+                ? BrotliAssetDecoder.Decompress(entry.Content, _options.MaxDecompressedAssetBytes)
+                : entry.Content;
+        }
+        catch (InvalidDataException)
+        {
+            return AssetResponse.Status(413, "Payload Too Large", headers);
+        }
+
+        if (hasRange)
         {
             var range = ByteRangeParser.Parse(rangeHeader, rawBody.Length);
             if (range.Status == ByteRangeParseStatus.Unsatisfiable)
@@ -154,17 +158,11 @@ public sealed class AssetPipeline : IAssetPipeline
 
     private static bool ETagMatches(string? ifNoneMatch, string etag)
     {
-        if (string.IsNullOrWhiteSpace(ifNoneMatch))
-        {
-            return false;
-        }
+        if (string.IsNullOrWhiteSpace(ifNoneMatch)) { return false; }
 
         foreach (var candidate in ifNoneMatch.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            if (candidate == "*" || string.Equals(candidate, etag, StringComparison.Ordinal))
-            {
-                return true;
-            }
+            if (candidate == "*" || string.Equals(candidate, etag, StringComparison.Ordinal)) { return true; }
         }
 
         return false;

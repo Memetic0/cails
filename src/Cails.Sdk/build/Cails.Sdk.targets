@@ -6,6 +6,7 @@
     <_CailsSdkTaskAssembly Condition="'$(_CailsSdkTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)../lib/net10.0/Cails.Sdk.dll')">$(MSBuildThisFileDirectory)../lib/net10.0/Cails.Sdk.dll</_CailsSdkTaskAssembly>
     <_CailsSdkTaskAssembly Condition="'$(_CailsSdkTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)../../../artifacts/bin/Cails.Sdk/release/Cails.Sdk.dll')">$(MSBuildThisFileDirectory)../../../artifacts/bin/Cails.Sdk/release/Cails.Sdk.dll</_CailsSdkTaskAssembly>
     <_CailsSdkTaskAssembly Condition="'$(_CailsSdkTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)../../../artifacts/bin/Cails.Sdk/debug/Cails.Sdk.dll')">$(MSBuildThisFileDirectory)../../../artifacts/bin/Cails.Sdk/debug/Cails.Sdk.dll</_CailsSdkTaskAssembly>
+    <CailsStripBindingsMetadata Condition="'$(CailsStripBindingsMetadata)' == '' and ('$(PublishAot)' == 'true' or '$(PublishSingleFile)' == 'true' or '$(_IsPublishing)' == 'true') and '$(_CailsBindingsPrepass)' != 'true'">true</CailsStripBindingsMetadata>
   </PropertyGroup>
 
   <UsingTask TaskName="Cails.Sdk.Tasks.CailsEmitTypeScriptBindingsTask"
@@ -95,7 +96,7 @@
 
   <Target Name="CailsEmitTypeScriptBindings"
           AfterTargets="CoreCompile"
-          Condition="'$(CailsBindingsOutputDir)' != '' and '$(_CailsSdkTaskAssembly)' != '' and Exists('$(_CailsSdkTaskAssembly)') and ('@(CailsBindingFile)' != '' or Exists('@(IntermediateAssembly)'))">
+          Condition="'$(CailsStripBindingsMetadata)' != 'true' and '$(CailsBindingsOutputDir)' != '' and '$(_CailsSdkTaskAssembly)' != '' and Exists('$(_CailsSdkTaskAssembly)') and ('@(CailsBindingFile)' != '' or Exists('@(IntermediateAssembly)'))">
     <CailsEmitTypeScriptBindingsTask OutputDirectory="$(CailsBindingsOutputDir)"
                                      BindingFiles="@(CailsBindingFile)"
                                      AssemblyPath="@(IntermediateAssembly)"

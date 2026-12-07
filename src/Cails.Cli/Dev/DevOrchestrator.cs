@@ -4,6 +4,7 @@ using Cails.Cli.Dev.Types;
 using Cails.Cli.Manifest;
 using Cails.Cli.Processes;
 using Cails.Cli.Processes.Types;
+using Cails.Cli.Scaffolding;
 
 namespace Cails.Cli.Dev;
 
@@ -49,7 +50,8 @@ public sealed class DevOrchestrator
             ? Path.Combine(projectRoot, ".cails", "dev-window-bounds.json")
             : Path.GetFullPath(_options.WindowBoundsFilePath);
 
-        // 1. Build backend and emit fresh TypeScript bindings BEFORE booting the frontend bundler/dev server.
+        // 1. Sync vendored runtime (if present), build backend, and emit fresh TypeScript bindings BEFORE booting the frontend.
+        ProjectScaffolder.SyncVendoredRuntimeIfPresent(frontendDir);
         var compiler = new DevIncrementalCompiler(csprojPath, bindingsOut);
         if (!await compiler.InitialBuildAsync(stdout, stderr, ct).ConfigureAwait(false))
         {

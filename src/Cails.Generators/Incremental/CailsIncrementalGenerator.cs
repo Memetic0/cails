@@ -1,4 +1,5 @@
 using Cails.Generators.Analysis;
+using Cails.Generators.Diagnostics;
 using Cails.Generators.Emission;
 using Cails.Generators.Models;
 using Microsoft.CodeAnalysis;
@@ -9,7 +10,7 @@ namespace Cails.Generators.Incremental;
 /// <summary>
 /// Incremental Roslyn source generator emitting reflection-free AOT binary Protobuf codecs,
 /// gRPC service dispatchers, Mediator handler registrations, <c>.proto</c> schemas,
-/// diagnostics (<c>CAILS001</c>–<c>CAILS004</c>), and deterministic TypeScript binary stubs.
+/// diagnostics (<c>CAILS001</c>–<c>CAILS006</c>), and deterministic TypeScript binary stubs.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class CailsIncrementalGenerator : IIncrementalGenerator
@@ -63,6 +64,11 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
             .Select(static (comp, _) => comp.AssemblyName ?? "CailsApp")
             .WithTrackingName("CailsAssemblyName");
 
+        var stripBindingsMetadata = context.AnalyzerConfigOptionsProvider
+            .Select(static (opts, _) => opts.GlobalOptions.TryGetValue("build_property.CailsStripBindingsMetadata", out var val)
+                && string.Equals(val, "true", StringComparison.OrdinalIgnoreCase))
+            .WithTrackingName("CailsStripBindingsMetadata");
+
         var combined = services.Collect()
             .Combine(localErrors.Collect())
             .Combine(localEvents.Collect())
@@ -76,21 +82,31 @@ public sealed class CailsIncrementalGenerator : IIncrementalGenerator
                 tuple.Left.Left.Left.Right,
                 tuple.Left.Left.Right,
                 tuple.Left.Right))
+            .Combine(stripBindingsMetadata)
             .WithTrackingName("CailsCombinedModel");
 
-        context.RegisterSourceOutput(combined, static (spc, model) =>
+        context.RegisterSourceOutput(combined, static (spc, pair) =>
         {
+            var model = pair.Left;
+            var stripMetadata = pair.Right;
             if (model.Services.Length == 0 && model.Errors.Length == 0 && model.Events.Length == 0 && model.MediatorHandlers.Length == 0)
             {
                 return;
             }
 
-            var descriptors = CSharpProtoCodecEmitter.CollectAllDescriptors(model);
-            spc.AddSource("CailsGeneratedProtoCodecs.g.cs", CSharpProtoCodecEmitter.Emit(model, descriptors));
-            spc.AddSource("CailsGeneratedRegistry.g.cs", CSharpRegistryEmitter.Emit(model));
-            spc.AddSource("CailsGeneratedServiceExtensions.g.cs", CSharpServiceExtensionsEmitter.Emit(model));
-            var tsFiles = TypeScriptBundleBuilder.Build(model, descriptors);
-            spc.AddSource("CailsGeneratedBindingsManifest.g.cs", CSharpManifestEmitter.Emit(tsFiles));
+            var (resolvedModel, collisions) = DtoCollisionResolver.Resolve(model);
+            foreach (var c in collisions)
+            {
+                spc.ReportDiagnostic(Diagnostic.Create(
+                    CailsDiagnosticDescriptors.DtoNameCollision, Location.None, c.Key, c.ExistingKey, c.RawName, c.Disambiguated));
+            }
+
+            var descriptors = CSharpProtoCodecEmitter.CollectAllDescriptors(resolvedModel);
+            spc.AddSource("CailsGeneratedProtoCodecs.g.cs", CSharpProtoCodecEmitter.Emit(resolvedModel, descriptors));
+            spc.AddSource("CailsGeneratedRegistry.g.cs", CSharpRegistryEmitter.Emit(resolvedModel));
+            spc.AddSource("CailsGeneratedServiceExtensions.g.cs", CSharpServiceExtensionsEmitter.Emit(resolvedModel));
+            var tsFiles = TypeScriptBundleBuilder.Build(resolvedModel, descriptors);
+            spc.AddSource("CailsGeneratedBindingsManifest.g.cs", CSharpManifestEmitter.Emit(tsFiles, stripMetadata));
         });
     }
 

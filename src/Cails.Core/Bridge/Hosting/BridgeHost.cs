@@ -9,6 +9,7 @@ using Cails.Core.Bridge.Routing;
 using Cails.Core.Desktop;
 using Cails.Core.Mediator;
 using Cails.Core.Security;
+using Cails.Core.Security.Types;
 using Cails.Core.Windowing;
 using Cails.Platform.Abstractions.Dispatching;
 using Cails.Platform.Abstractions.WebView;
@@ -32,7 +33,8 @@ public sealed class BridgeHost : IBridgeHost
     private readonly IMediator _mediator;
     private readonly IActiveCallTracker _activeCalls;
     private readonly DesktopEventForwarder? _desktopForwarder;
-    private readonly ConcurrentDictionary<string, byte> _attachedWindows = new(StringComparer.Ordinal);
+    private readonly CailsSecurityOptions? _securityOptions;
+    private readonly ConcurrentDictionary<string, (IWebViewHandle WebView, EventHandler<WebViewNavigationStartingEventArgs> Nav, EventHandler<WebViewAssetRequestedEventArgs> Asset, EventHandler<WebViewMessageReceivedEventArgs> Msg)> _attachedWindows = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _shutdownCts = new();
     private int _disposed;
 
@@ -46,7 +48,8 @@ public sealed class BridgeHost : IBridgeHost
         IRpcRouter rpcRouter,
         IMediator mediator,
         IActiveCallTracker activeCalls,
-        DesktopEventForwarder? desktopForwarder = null)
+        DesktopEventForwarder? desktopForwarder = null,
+        CailsSecurityOptions? securityOptions = null)
     {
         _windowManager = windowManager ?? throw new ArgumentNullException(nameof(windowManager));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -57,46 +60,42 @@ public sealed class BridgeHost : IBridgeHost
         _mediator = mediator ?? throw new ArgumentNullException(nameof(mediator));
         _activeCalls = activeCalls ?? throw new ArgumentNullException(nameof(activeCalls));
         _desktopForwarder = desktopForwarder;
+        _securityOptions = securityOptions;
 
         _windowManager.WindowCreated += OnWindowCreated;
         _windowManager.WindowClosed += OnWindowClosed;
 
-        foreach (var existing in _windowManager.All)
-        {
-            AttachWindow(existing);
-        }
+        foreach (var existing in _windowManager.All) { AttachWindow(existing); }
     }
 
     /// <inheritdoc />
     public void AttachWindow(IWindowHandle window)
     {
         ArgumentNullException.ThrowIfNull(window);
-        if (!_attachedWindows.TryAdd(window.Id, 0))
-        {
-            return;
-        }
+        if (Volatile.Read(ref _disposed) != 0) { return; }
 
         var webView = window.WebView;
-        _desktopForwarder?.AttachWindow(window);
-        if (_dispatcher.CheckAccess())
-        {
-            webView.AddDocumentStartScript(RuntimeBootstrapScript.GetSource());
-        }
-        else
-        {
-            _dispatcher.Post(() => webView.AddDocumentStartScript(RuntimeBootstrapScript.GetSource()));
-        }
+        EventHandler<WebViewNavigationStartingEventArgs> onNav = (_, e) => _navigationPolicy.Evaluate(e);
+        EventHandler<WebViewAssetRequestedEventArgs> onAsset = (_, e) => HandleAssetRequest(e);
+        EventHandler<WebViewMessageReceivedEventArgs> onMsg = (_, e) => HandleIncomingMessage(webView, e);
 
-        webView.NavigationStarting += (_, e) => _navigationPolicy.Evaluate(e);
-        webView.AssetRequestReceived += (_, e) => HandleAssetRequest(e);
-        webView.MessageReceived += (_, e) => HandleIncomingMessage(webView, e);
+        if (!_attachedWindows.TryAdd(window.Id, (webView, onNav, onAsset, onMsg))) { return; }
+
+        _desktopForwarder?.AttachWindow(window);
+        var bootstrap = RuntimeBootstrapScript.GetSource(_securityOptions?.AllowedMessageOrigins);
+        if (_dispatcher.CheckAccess()) { webView.AddDocumentStartScript(bootstrap); }
+        else { _dispatcher.Post(() => webView.AddDocumentStartScript(bootstrap)); }
+
+        webView.NavigationStarting += onNav;
+        webView.AssetRequestReceived += onAsset;
+        webView.MessageReceived += onMsg;
     }
 
     private void OnWindowCreated(object? sender, IWindowHandle window) => AttachWindow(window);
 
     private void OnWindowClosed(object? sender, IWindowHandle window)
     {
-        _attachedWindows.TryRemove(window.Id, out _);
+        if (_attachedWindows.TryRemove(window.Id, out var sub)) { Detach(sub); }
         _activeCalls.CancelWindowCalls(window.Id);
     }
 
@@ -113,6 +112,8 @@ public sealed class BridgeHost : IBridgeHost
 
     private void HandleIncomingMessage(IWebViewHandle webView, WebViewMessageReceivedEventArgs args)
     {
+        if (Volatile.Read(ref _disposed) != 0) { return; }
+
         try
         {
             if (!_securityGuard.IsOriginAllowed(args.WindowId, args.SourceOrigin)) { return; }
@@ -139,22 +140,31 @@ public sealed class BridgeHost : IBridgeHost
         }
         catch
         {
-            // Never let malformed or oversized frames unwind onto the OS WebView UI callback thread.
+            // Never let malformed frames or post-dispose token access unwind onto the OS UI callback thread.
         }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) { return; }
 
         _windowManager.WindowCreated -= OnWindowCreated;
         _windowManager.WindowClosed -= OnWindowClosed;
+        foreach (var kv in _attachedWindows.ToArray())
+        {
+            if (_attachedWindows.TryRemove(kv.Key, out var sub)) { Detach(sub); }
+        }
+
         _shutdownCts.Cancel();
         _shutdownCts.Dispose();
         _desktopForwarder?.Dispose();
+    }
+
+    private static void Detach((IWebViewHandle WebView, EventHandler<WebViewNavigationStartingEventArgs> Nav, EventHandler<WebViewAssetRequestedEventArgs> Asset, EventHandler<WebViewMessageReceivedEventArgs> Msg) sub)
+    {
+        sub.WebView.NavigationStarting -= sub.Nav;
+        sub.WebView.AssetRequestReceived -= sub.Asset;
+        sub.WebView.MessageReceived -= sub.Msg;
     }
 }

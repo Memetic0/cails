@@ -17,6 +17,7 @@ interface WebKitMessageHandler {
 export interface CailsHostGlobals {
   __cails_transport?: TransportAdapter;
   __cails_receive?: (json: string) => void;
+  __cails_allowed_origins?: readonly string[];
   chrome?: { readonly webview?: WebView2Channel };
   webkit?: { readonly messageHandlers?: { readonly cails?: WebKitMessageHandler } };
 }
@@ -81,9 +82,13 @@ export function detectPlatformTransport(hostGlobals: CailsHostGlobals = globalTh
   const webkitHandler = hostGlobals.webkit?.messageHandlers?.cails;
   if (webkitHandler && typeof webkitHandler.postMessage === "function") {
     const listeners = new Set<(json: string) => void>();
+    const prevReceive = typeof hostGlobals.__cails_receive === "function" ? hostGlobals.__cails_receive : null;
     hostGlobals.__cails_receive = (json: string) => {
-      for (const listener of listeners) {
-        listener(json);
+      if (prevReceive) {
+        try { prevReceive(json); } catch { /* isolate previous hook */ }
+      }
+      for (const listener of Array.from(listeners)) {
+        try { listener(json); } catch { /* isolate listener */ }
       }
     };
 

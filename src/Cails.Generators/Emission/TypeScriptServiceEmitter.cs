@@ -81,7 +81,15 @@ internal static class TypeScriptServiceEmitter
                 : p.Type.IsByteBuffer
                     ? $"w.writeBytesField({tag}, {p.TsName})"
                     : $"writeField_{p.Type.JsonTypePropertyName}(w, {tag}, {p.TsName})";
-            sb.Append($"    if ({p.TsName} !== undefined && {p.TsName} !== null) {{ {writeStmt}; }}\n");
+            if (p.UsesNullSentinel)
+            {
+                var nullTag = (1000 + p.FieldTag).ToString(CultureInfo.InvariantCulture);
+                sb.Append($"    if ({p.TsName} === null) {{ w.writeBoolField({nullTag}, true); }} else if ({p.TsName} !== undefined) {{ {writeStmt}; }}\n");
+            }
+            else
+            {
+                sb.Append($"    if ({p.TsName} !== undefined && {p.TsName} !== null) {{ {writeStmt}; }}\n");
+            }
         }
 
         var grpcPath = $"/{NamingConventions.EscapeStringLiteral(serviceName)}/{NamingConventions.EscapeStringLiteral(method.ExposedName)}";
@@ -100,7 +108,19 @@ internal static class TypeScriptServiceEmitter
             : ret.IsByteBuffer
                 ? "r.readBytes()"
                 : $"readField_{ret.JsonTypePropertyName}(r)";
-        var fallback = ret.IsNullable ? "null" : (ret.IsByteBuffer ? "new Uint8Array(0)" : "undefined");
+        var fallback = ret.IsNullable
+            ? "null"
+            : ret.IsByteBuffer
+                ? "new Uint8Array(0)"
+                : ret.TsType switch
+                {
+                    "number" => "0",
+                    "string" => "\"\"",
+                    "boolean" => "false",
+                    _ when ret.TsType.EndsWith("[]", StringComparison.Ordinal) => "[]",
+                    _ when ret.TsType.StartsWith("Record<", StringComparison.Ordinal) => "{}",
+                    _ => "undefined",
+                };
         return $"(r: ProtoReader): {retTs} => {{ let res: unknown = {fallback}; let t = r.nextTag(); while (t) {{ if (t[0] === 1) {{ res = {readExpr}; }} else {{ r.skipField(t[1]); }} t = r.nextTag(); }} return res as {retTs}; }}";
     }
 

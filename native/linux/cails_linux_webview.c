@@ -30,6 +30,7 @@ typedef struct {
     cails_nav_cb nav_cb;
     cails_closing_cb closing_cb;
     cails_closed_cb closed_cb;
+    cails_win_event_cb event_cb;
     void* user_data;
     int32_t closed;
     char bridge_token[33];
@@ -177,9 +178,10 @@ static void on_uri_scheme_request(WebKitURISchemeRequest* request, gpointer user
         return;
     }
     g_object_ref(request);
+    WebKitWebView* webview = webkit_uri_scheme_request_get_web_view(request);
     const char* method = webkit_uri_scheme_request_get_http_method(request);
     const char* uri = webkit_uri_scheme_request_get_uri(request);
-    ctx->cb(request, method != NULL ? method : "GET", uri != NULL ? uri : "cails://app/", ctx->user_data);
+    ctx->cb(request, (void*)webview, method != NULL ? method : "GET", uri != NULL ? uri : "cails://app/", ctx->user_data);
 }
 
 static void on_scheme_ctx_destroy(gpointer user_data) {
@@ -279,18 +281,87 @@ static gboolean on_decide_policy(
     WebKitPolicyDecision* decision,
     WebKitPolicyDecisionType type,
     gpointer user_data) {
-    (void)webview;
     CailsWindowPeer* peer = (CailsWindowPeer*)user_data;
-    if (peer == NULL || peer->nav_cb == NULL || type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
+    if (peer == NULL || peer->nav_cb == NULL) {
+        return FALSE;
+    }
+    if (type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION &&
+        type != WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
         return FALSE;
     }
     WebKitNavigationPolicyDecision* nav = WEBKIT_NAVIGATION_POLICY_DECISION(decision);
     WebKitNavigationAction* action = webkit_navigation_policy_decision_get_navigation_action(nav);
-    WebKitURIRequest* req = webkit_navigation_action_get_request(action);
+    WebKitURIRequest* req = action != NULL ? webkit_navigation_action_get_request(action) : NULL;
     const char* uri = req != NULL ? webkit_uri_request_get_uri(req) : NULL;
-    if (uri != NULL && peer->nav_cb(peer->user_data, uri, 1) == 0) {
+
+    if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+        webkit_policy_decision_ignore(decision);
+        if (uri != NULL && uri[0] != '\0') {
+            int32_t is_user = (action != NULL && webkit_navigation_action_is_user_gesture(action)) ? 1 : 0;
+            if (peer->nav_cb(peer->user_data, uri, is_user) != 0) {
+                webkit_web_view_load_uri(webview, uri);
+            }
+        }
+        return TRUE;
+    }
+
+    const char* frame_name = action != NULL ? webkit_navigation_action_get_frame_name(action) : NULL;
+    int32_t is_top_target = (frame_name == NULL || frame_name[0] == '\0' ||
+                             strcmp(frame_name, "_top") == 0 || strcmp(frame_name, "_self") == 0) ? 1 : 0;
+    SoupMessageHeaders* hdrs = req != NULL ? webkit_uri_request_get_http_headers(req) : NULL;
+    const char* fetch_dest = hdrs != NULL ? soup_message_headers_get_one(hdrs, "Sec-Fetch-Dest") : NULL;
+    int32_t is_subframe_dest = (fetch_dest != NULL &&
+                                (g_ascii_strcasecmp(fetch_dest, "iframe") == 0 ||
+                                 g_ascii_strcasecmp(fetch_dest, "frame") == 0 ||
+                                 g_ascii_strcasecmp(fetch_dest, "embed") == 0 ||
+                                 g_ascii_strcasecmp(fetch_dest, "object") == 0)) ? 1 : 0;
+    const char* current_uri = webview != NULL ? webkit_web_view_get_uri(webview) : NULL;
+    int32_t user_or_initial = ((action != NULL && webkit_navigation_action_is_user_gesture(action)) ||
+                               current_uri == NULL || current_uri[0] == '\0') ? 1 : 0;
+    int32_t is_main = (is_top_target && !is_subframe_dest && user_or_initial) ? 1 : 0;
+    if (uri == NULL || uri[0] == '\0' || peer->nav_cb(peer->user_data, uri, is_main) == 0) {
         webkit_policy_decision_ignore(decision);
         return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean on_configure_event(GtkWidget* widget, GdkEventConfigure* ev, gpointer user_data) {
+    (void)widget;
+    CailsWindowPeer* peer = (CailsWindowPeer*)user_data;
+    if (peer != NULL && !peer->closed && peer->event_cb != NULL && ev != NULL) {
+        peer->event_cb(peer->user_data, 1, ev->x, ev->y, ev->width, ev->height);
+    }
+    return FALSE;
+}
+
+static gboolean on_focus_in_event(GtkWidget* widget, GdkEventFocus* ev, gpointer user_data) {
+    (void)widget; (void)ev;
+    CailsWindowPeer* peer = (CailsWindowPeer*)user_data;
+    if (peer != NULL && !peer->closed && peer->event_cb != NULL) {
+        peer->event_cb(peer->user_data, 2, 1, 0, 0, 0);
+    }
+    return FALSE;
+}
+
+static gboolean on_focus_out_event(GtkWidget* widget, GdkEventFocus* ev, gpointer user_data) {
+    (void)widget; (void)ev;
+    CailsWindowPeer* peer = (CailsWindowPeer*)user_data;
+    if (peer != NULL && !peer->closed && peer->event_cb != NULL) {
+        peer->event_cb(peer->user_data, 2, 0, 0, 0, 0);
+    }
+    return FALSE;
+}
+
+static gboolean on_window_state_event(GtkWidget* widget, GdkEventWindowState* ev, gpointer user_data) {
+    (void)widget;
+    CailsWindowPeer* peer = (CailsWindowPeer*)user_data;
+    if (peer != NULL && !peer->closed && peer->event_cb != NULL && ev != NULL) {
+        int32_t state = 0;
+        if ((ev->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) != 0) { state = 3; }
+        else if ((ev->new_window_state & GDK_WINDOW_STATE_ICONIFIED) != 0) { state = 1; }
+        else if ((ev->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) != 0) { state = 2; }
+        peer->event_cb(peer->user_data, 3, state, 0, 0, 0);
     }
     return FALSE;
 }
@@ -374,14 +445,17 @@ void* cails_gtk_window_create(
     g_signal_connect(peer->ucm, "script-message-received::cails", G_CALLBACK(on_script_message), peer);
     webkit_user_content_manager_register_script_message_handler(peer->ucm, "cails");
 
-    /* Install a top-frame-only transport wrapper sealing the per-WebView token inside a closure. */
-    char transport_script[1024];
+    /* Install a top-frame-only, trusted-origin transport wrapper sealing the per-WebView token inside a closure. */
+    char transport_script[1280];
     int n = snprintf(
         transport_script,
         sizeof(transport_script),
         "(function(){"
         "var mh=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.cails;"
         "if(!mh||typeof mh.postMessage!=='function'||window!==window.top)return;"
+        "var p=window.location&&window.location.protocol,h=window.location&&window.location.hostname;"
+        "var ok=p==='cails:'||(p==='http:'&&(h==='127.0.0.1'||h==='localhost'||h==='[::1]'||h==='::1'));"
+        "if(!ok)return;"
         "var orig=mh.postMessage.bind(mh);"
         "var tok='%s:';"
         "var ls=new Set();"
@@ -416,6 +490,10 @@ void* cails_gtk_window_create(
     webkit_settings_set_javascript_can_access_clipboard(settings, TRUE);
 
     g_signal_connect(peer->webview, "decide-policy", G_CALLBACK(on_decide_policy), peer);
+    g_signal_connect(peer->window, "configure-event", G_CALLBACK(on_configure_event), peer);
+    g_signal_connect(peer->window, "focus-in-event", G_CALLBACK(on_focus_in_event), peer);
+    g_signal_connect(peer->window, "focus-out-event", G_CALLBACK(on_focus_out_event), peer);
+    g_signal_connect(peer->window, "window-state-event", G_CALLBACK(on_window_state_event), peer);
     g_signal_connect(peer->window, "delete-event", G_CALLBACK(on_delete_event), peer);
     g_signal_connect(peer->window, "destroy", G_CALLBACK(on_destroy_event), peer);
 
@@ -441,6 +519,18 @@ void* cails_gtk_window_get_vbox(void* peer_handle) {
 void* cails_gtk_window_get_accel_group(void* peer_handle) {
     CailsWindowPeer* peer = (CailsWindowPeer*)peer_handle;
     return (peer != NULL && !peer->closed) ? peer->accel_group : NULL;
+}
+
+void* cails_gtk_window_get_webview(void* peer_handle) {
+    CailsWindowPeer* peer = (CailsWindowPeer*)peer_handle;
+    return (peer != NULL && !peer->closed) ? (void*)peer->webview : NULL;
+}
+
+void cails_gtk_window_set_event_callback(void* handle, cails_win_event_cb event_cb) {
+    CailsWindowPeer* peer = (CailsWindowPeer*)handle;
+    if (peer != NULL && !peer->closed) {
+        peer->event_cb = event_cb;
+    }
 }
 
 void cails_gtk_window_show(void* handle) {
@@ -533,7 +623,15 @@ void cails_gtk_window_set_keep_above(void* handle, int32_t keep_above) {
 void cails_gtk_window_begin_move_drag(void* handle) {
     CailsWindowPeer* peer = (CailsWindowPeer*)handle;
     if (peer != NULL && !peer->closed) {
-        gtk_window_begin_move_drag(GTK_WINDOW(peer->window), 1, 0, 0, GDK_CURRENT_TIME);
+        gint rx = 0, ry = 0;
+        GdkDisplay* dpy = gtk_widget_get_display(peer->window);
+        GdkSeat* seat = dpy != NULL ? gdk_display_get_default_seat(dpy) : NULL;
+        GdkDevice* pointer = seat != NULL ? gdk_seat_get_pointer(seat) : NULL;
+        if (pointer != NULL) {
+            gdk_device_get_position(pointer, NULL, &rx, &ry);
+        }
+        guint32 ts = gtk_get_current_event_time();
+        gtk_window_begin_move_drag(GTK_WINDOW(peer->window), 1, rx, ry, ts);
     }
 }
 

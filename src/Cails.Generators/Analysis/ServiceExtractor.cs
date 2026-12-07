@@ -10,10 +10,10 @@ internal static class ServiceExtractor
     {
         var fullType = serviceSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var serviceName = GetServiceName(serviceSymbol);
-        var collector = new DtoGraphCollector();
-        var stjCollector = new StjDescriptorCollector();
-        var methods = new List<MethodModel>();
         var diagnostics = new List<DiagnosticReportInfo>();
+        var collector = new DtoGraphCollector(compilation, diagnostics, ct);
+        var stjCollector = new StjDescriptorCollector(compilation, diagnostics, ct);
+        var methods = new List<MethodModel>();
         var seenExposedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var method in serviceSymbol.GetMembers().OfType<IMethodSymbol>())

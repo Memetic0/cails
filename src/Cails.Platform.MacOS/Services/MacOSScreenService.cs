@@ -38,7 +38,10 @@ public sealed class MacOSScreenService : IScreenService
     /// <inheritdoc />
     public IReadOnlyList<ScreenInfo> GetAll()
     {
-        if (!OperatingSystem.IsMacOS()) { return [FallbackPrimary]; }
+        if (!OperatingSystem.IsMacOS())
+        {
+            throw new PlatformNotSupportedException("MacOSScreenService requires macOS.");
+        }
         var screens = _dispatcher is { IsRunning: true } && !_dispatcher.CheckAccess()
             ? _dispatcher.InvokeAsync(ReadNativeScreens).AsTask().GetAwaiter().GetResult()
             : ReadNativeScreens();

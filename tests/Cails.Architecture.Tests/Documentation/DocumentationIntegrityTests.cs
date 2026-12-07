@@ -1,8 +1,11 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using Cails.Architecture.Tests.Helpers;
 using Cails.Assets.Providers;
+using Cails.Cli.Manifest;
 using Cails.Core.Hosting;
 using Cails.Generators.Incremental;
+using Cails.Hosting;
 using Cails.Platform.Abstractions.Hosting;
 using Cails.Platform.Mock.Hosting;
 using Microsoft.CodeAnalysis;
@@ -121,7 +124,99 @@ public sealed partial class DocumentationIntegrityTests
             }
         }
 
-        Assert.True(totalSnippets >= 5, $"Expected at least 5 compile-checked C# doc snippets, found {totalSnippets}.");
+        Assert.True(totalSnippets >= 6, $"Expected at least 6 compile-checked C# doc snippets, found {totalSnippets}.");
+    }
+
+    [Fact]
+    public void WebsiteDocsCodeBlocksMatchRenderedIdeLinesAndManifestValidates()
+    {
+        var root = RepositoryLocator.FindRoot();
+        var docsPath = Path.Combine(root, "website", "public", "docs", "index.html");
+        Assert.True(File.Exists(docsPath), "Missing website/public/docs/index.html.");
+        var html = File.ReadAllText(docsPath);
+
+        var matches = IdeCodeBlockRegex().Matches(html);
+        Assert.True(matches.Count >= 15, $"Expected at least 15 code blocks in website docs, found {matches.Count}.");
+
+        string? manifestJson = null;
+        foreach (Match match in matches)
+        {
+            var id = match.Groups["id"].Value;
+            var raw = WebUtility.HtmlDecode(match.Groups["raw"].Value).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var body = match.Groups["body"].Value;
+            var segments = body.Split("<span class=\"ide-line\">", StringSplitOptions.None);
+            Assert.True(segments.Length > 1, $"Website docs block '{id}' has no .ide-line spans.");
+            var lines = segments.Skip(1)
+                .Select(seg =>
+                {
+                    var plain = WebUtility.HtmlDecode(HtmlTagRegex().Replace(seg, string.Empty));
+                    return plain == " " ? string.Empty : plain;
+                })
+                .ToArray();
+            var rendered = string.Join('\n', lines);
+
+            Assert.True(
+                string.Equals(raw, rendered, StringComparison.Ordinal),
+                $"Website docs block '{id}' has mismatched data-raw-code vs rendered .ide-line text.");
+
+            if (string.Equals(id, "code-manifest", StringComparison.Ordinal))
+            {
+                manifestJson = raw;
+            }
+        }
+
+        Assert.NotNull(manifestJson);
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cails-doc-manifest-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(tempDir, "src", "MyDesktopApp"));
+            Directory.CreateDirectory(Path.Combine(tempDir, "frontend"));
+            File.WriteAllText(Path.Combine(tempDir, "src", "MyDesktopApp", "MyDesktopApp.csproj"), "<Project />");
+            File.WriteAllText(Path.Combine(tempDir, "cails.json"), manifestJson);
+
+            var loaded = ManifestLocator.Load(tempDir, null);
+            Assert.True(loaded.IsValid, $"Website cails.json snippet failed ManifestValidator:\n{string.Join('\n', loaded.Errors)}");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) { Directory.Delete(tempDir, recursive: true); }
+        }
+    }
+
+    [Fact]
+    public void DocumentationAndWebsiteContainZeroStaleOrFabricatedApiReferences()
+    {
+        var root = RepositoryLocator.FindRoot();
+        var targets = RequiredDocs.Concat(["website/public/index.html", "website/public/docs/index.html"]);
+        string[] forbidden =
+        [
+            "app://",
+            "CAILS007",
+            "CAILS008",
+            "CAILS009",
+            "CAILS010",
+            "IEventBus",
+            "IBridgeTransport",
+            "Events.on(",
+            "MenuItemModel",
+            "RegisterFile(",
+            "UNARY_RESPONSE",
+            "--single-file",
+            "--no-frontend",
+        ];
+
+        foreach (var rel in targets)
+        {
+            var fullPath = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
+            Assert.True(File.Exists(fullPath), $"Missing documentation target '{rel}'.");
+            var content = File.ReadAllText(fullPath);
+            foreach (var token in forbidden)
+            {
+                Assert.False(
+                    content.Contains(token, StringComparison.Ordinal),
+                    $"Found stale or fabricated token '{token}' in '{rel}'.");
+            }
+        }
     }
 
     private static HashSet<string> ExtractHeadingSlugs(string markdown)
@@ -155,6 +250,7 @@ public sealed partial class DocumentationIntegrityTests
             typeof(IPlatformHost).Assembly,
             typeof(IAssetProvider).Assembly,
             typeof(CailsApp).Assembly,
+            typeof(CailsPlatformBuilderExtensions).Assembly,
             typeof(MockPlatformHost).Assembly,
             typeof(ServiceCollection).Assembly,
         };
@@ -184,4 +280,10 @@ public sealed partial class DocumentationIntegrityTests
 
     [GeneratedRegex(@"```csharp\s+compile-check\r?\n(?<code>[\s\S]*?)\r?\n```", RegexOptions.Multiline)]
     private static partial Regex CompileCheckBlockRegex();
+
+    [GeneratedRegex(@"<code id=""(?<id>[^""]+)""[^>]*?data-raw-code=""(?<raw>[^""]*)""[^>]*>(?<body>[\s\S]*?)</code>", RegexOptions.Compiled)]
+    private static partial Regex IdeCodeBlockRegex();
+
+    [GeneratedRegex(@"<[^>]+>", RegexOptions.Compiled)]
+    private static partial Regex HtmlTagRegex();
 }

@@ -12,9 +12,9 @@ Cails brings the **Wails v2/v3** developer experience to **C# 14 / .NET 10** whi
 | Bound Go struct (`Bind: []interface{}{app}`) | DI service annotated with `[CailsService]` + `builder.AddGeneratedServices()` |
 | `runtime.EventsEmit` / `EventsOn` | First-party NativeAOT `IMediator.PublishAsync` + `[CailsEvent("topic")]` |
 | `runtime.OpenFileDialog` / `SaveFileDialog` | `IDialogService.OpenFileAsync` / `SaveFileAsync` |
-| `application.NewWebviewWindow()` | `IWindowManager.CreateMainAsync` / `CreateAsync` |
-| `wails dev` | `cails dev` (Vite HMR + `dotnet watch` + bounds persistence) |
-| `wails build` | `cails build` (NativeAOT single binary) + `cails package` (`.deb`, `.app`, `.dmg`, NSIS) |
+| `application.NewWebviewWindow()` | `IWindowManager.CreateMainAsync` / `CreateAsync` inside `app.OnReady(...)` |
+| `wails dev` | `cails dev` (Vite/Angular HMR + incremental Roslyn rebuild + bounds persistence) |
+| `wails build` | `cails build` (NativeAOT single binary with full globalization enabled by default) + `cails package` (`.deb`, `.app`, `.dmg`, NSIS) |
 
 ## Migrating Bound Methods and Events
 

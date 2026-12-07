@@ -91,6 +91,11 @@ internal static class ProtoSchemaEmitter
                 var opt = p.HasDefault || p.Type.IsNullable ? "optional " : string.Empty;
                 sb.Append("  ").Append(opt).Append(protoType).Append(' ').Append(p.TsName)
                   .Append(" = ").Append(p.FieldTag.ToString(CultureInfo.InvariantCulture)).Append(";\n");
+                if (p.UsesNullSentinel)
+                {
+                    sb.Append("  optional bool ").Append(p.TsName).Append("_is_null = ")
+                      .Append((1000 + p.FieldTag).ToString(CultureInfo.InvariantCulture)).Append(";\n");
+                }
             }
 
             sb.Append("}\n\n");

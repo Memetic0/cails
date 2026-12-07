@@ -17,7 +17,6 @@ public sealed class GeneratorBenchmarkTests(ITestOutputHelper output)
     public void FiftyServicesAndThreeHundredDtosMeetColdAndIncrementalLatencyBudgets()
     {
         var sources = BuildSyntheticSources(serviceCount: 50, dtoCount: 300, methodBodyVersion: 1);
-        var compilationV1 = RoslynTestHost.CreateCompilation(sources, assemblyName: "PerfBenchApp");
 
         // Warm up Roslyn + generator JIT once before timing.
         _ = RoslynTestHost.RunGenerator(RoslynTestHost.CreateCompilation(sources.Take(2), assemblyName: "WarmupApp"));
@@ -26,13 +25,16 @@ public sealed class GeneratorBenchmarkTests(ITestOutputHelper output)
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generator);
 
         var bestColdMs = double.MaxValue;
+        CSharpCompilation? latestColdCompilation = null;
         for (var attempt = 0; attempt < 2; attempt++)
         {
+            var freshCompilation = RoslynTestHost.CreateCompilation(sources, assemblyName: $"PerfBenchCold_{attempt}");
             GeneratorDriver freshDriver = CSharpGeneratorDriver.Create(generator);
             var swCold = Stopwatch.StartNew();
-            freshDriver = freshDriver.RunGenerators(compilationV1);
+            freshDriver = freshDriver.RunGenerators(freshCompilation);
             swCold.Stop();
             driver = freshDriver;
+            latestColdCompilation = freshCompilation;
             if (swCold.Elapsed.TotalMilliseconds < bestColdMs)
             {
                 bestColdMs = swCold.Elapsed.TotalMilliseconds;
@@ -45,7 +47,7 @@ public sealed class GeneratorBenchmarkTests(ITestOutputHelper output)
 
         // Single-method edit in service #0 only (best of 2 edits to avoid transient OS scheduler preemption under parallel test runs).
         var bestIncrMs = double.MaxValue;
-        var currentComp = compilationV1;
+        var currentComp = latestColdCompilation!;
         for (var version = 2; version <= 3; version++)
         {
             var tree0 = currentComp.SyntaxTrees[0];

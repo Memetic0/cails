@@ -10,8 +10,12 @@ internal static unsafe partial class LinuxWebKitInterop
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     internal static partial nint CreateContext(
         int enableSandbox,
-        delegate* unmanaged[Cdecl]<nint, byte*, byte*, nint, void> schemeCb,
+        delegate* unmanaged[Cdecl]<nint, nint, byte*, byte*, nint, void> schemeCb,
         nint userData);
+
+    [LibraryImport(Lib, EntryPoint = "cails_gtk_window_get_webview")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    internal static partial nint GetWindowWebView(nint windowPeer);
 
     [LibraryImport(Lib, EntryPoint = "cails_wk_context_destroy")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]

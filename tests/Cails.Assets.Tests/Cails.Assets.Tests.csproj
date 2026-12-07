@@ -15,5 +15,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Cails.Assets\Cails.Assets.csproj" />
     <EmbeddedResource Include="Providers\EmbeddedAssetProviderTests.cs" LogicalName="cails.test.self.cs" />
+    <EmbeddedResource Include="Fixtures\index.html.br" LogicalName="cails.test.index.html.br" />
   </ItemGroup>
 </Project>

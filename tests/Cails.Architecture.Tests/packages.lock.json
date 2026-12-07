@@ -199,10 +199,31 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "cails": {
+        "type": "Project",
+        "dependencies": {
+          "Cails.Assets": "[0.3.0, )",
+          "Cails.Core": "[0.3.0, )",
+          "Cails.Platform.Linux": "[0.3.0, )",
+          "Cails.Platform.MacOS": "[0.3.0, )",
+          "Cails.Platform.Mock": "[0.3.0, )",
+          "Cails.Platform.Windows": "[0.3.0, )"
+        }
+      },
       "cails.assets": {
         "type": "Project",
         "dependencies": {
           "Cails.Platform.Abstractions": "[0.3.0, )"
+        }
+      },
+      "cails.cli": {
+        "type": "Project",
+        "dependencies": {
+          "Cails.Assets": "[0.3.0, )",
+          "Cails.Core": "[0.3.0, )",
+          "Cails.Generators": "[0.3.0, )",
+          "Cails.Sdk": "[0.3.0, )",
+          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )"
         }
       },
       "cails.core": {
@@ -225,12 +246,33 @@
       "cails.platform.abstractions": {
         "type": "Project"
       },
+      "cails.platform.linux": {
+        "type": "Project",
+        "dependencies": {
+          "Cails.Platform.Abstractions": "[0.3.0, )"
+        }
+      },
+      "cails.platform.macos": {
+        "type": "Project",
+        "dependencies": {
+          "Cails.Platform.Abstractions": "[0.3.0, )"
+        }
+      },
       "cails.platform.mock": {
         "type": "Project",
         "dependencies": {
           "Cails.Core": "[0.3.0, )",
           "Cails.Platform.Abstractions": "[0.3.0, )"
         }
+      },
+      "cails.platform.windows": {
+        "type": "Project",
+        "dependencies": {
+          "Cails.Platform.Abstractions": "[0.3.0, )"
+        }
+      },
+      "cails.sdk": {
+        "type": "Project"
       },
       "Microsoft.CodeAnalysis.Analyzers": {
         "type": "CentralTransitive",

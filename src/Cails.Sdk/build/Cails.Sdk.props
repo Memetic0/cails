@@ -20,10 +20,15 @@
     <!-- NativeAOT size & startup defaults when PublishAot is enabled -->
     <OptimizationPreference Condition="'$(PublishAot)' == 'true' and '$(OptimizationPreference)' == ''">Size</OptimizationPreference>
     <StripSymbols Condition="'$(PublishAot)' == 'true' and '$(StripSymbols)' == '' and '$([MSBuild]::IsOSPlatform(Windows))' != 'true'">true</StripSymbols>
-    <InvariantGlobalization Condition="'$(PublishAot)' == 'true' and '$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
+    <InvariantGlobalization Condition="'$(PublishAot)' == 'true' and '$(InvariantGlobalization)' == '' and '$(CailsInvariantGlobalization)' == 'true'">true</InvariantGlobalization>
+    <InvariantGlobalization Condition="'$(PublishAot)' == 'true' and '$(InvariantGlobalization)' == ''">false</InvariantGlobalization>
 
     <!-- Optional Windows resource embedding hooks -->
     <ApplicationIcon Condition="'$(CailsWindowsIcon)' != '' and Exists('$(CailsWindowsIcon)') and '$(ApplicationIcon)' == ''">$(CailsWindowsIcon)</ApplicationIcon>
     <ApplicationManifest Condition="'$(CailsWindowsManifest)' != '' and Exists('$(CailsWindowsManifest)') and '$(ApplicationManifest)' == ''">$(CailsWindowsManifest)</ApplicationManifest>
   </PropertyGroup>
+
+  <ItemGroup>
+    <CompilerVisibleProperty Include="CailsStripBindingsMetadata" />
+  </ItemGroup>
 </Project>

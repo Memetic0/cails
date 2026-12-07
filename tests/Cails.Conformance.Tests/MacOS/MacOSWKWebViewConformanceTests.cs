@@ -21,11 +21,9 @@ namespace Cails.Conformance.Tests.MacOS;
 /// </summary>
 public sealed class MacOSWKWebViewConformanceTests(ITestOutputHelper output)
 {
-    [Fact]
+    [MacOSOnlyFact]
     public async Task LiveMacOSWKWebViewExecutesBinaryGrpcAndMarshalsDesktopServicesSafely()
     {
-        if (!OperatingSystem.IsMacOS()) { return; }
-
         var reportTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var assets = ConformanceAssets.CreateProvider();
 

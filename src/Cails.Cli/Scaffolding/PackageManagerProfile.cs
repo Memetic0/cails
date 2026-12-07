@@ -65,12 +65,12 @@ public sealed record PackageManagerProfile(
             PackageManagerKind.Npm => new PackageManagerProfile(
                 pm, "npm", "npm install", "npm run build",
                 isAngular ? "npm run start -- --port {port} --host 127.0.0.1" : "npm run dev -- --port {port} --strictPort",
-                "package-lock.json", ".npmrc", "fund=false\naudit=false\n"),
+                "package-lock.json", ".npmrc", "fund=false\naudit=false\nlegacy-peer-deps=true\n"),
 
             PackageManagerKind.Pnpm => new PackageManagerProfile(
                 pm, "pnpm", "pnpm install", "pnpm run build",
                 isAngular ? "pnpm run start -- --port {port} --host 127.0.0.1" : "pnpm run dev -- --port {port} --strictPort",
-                "pnpm-lock.yaml", ".npmrc", "shamefully-hoist=false\n"),
+                "pnpm-lock.yaml", ".npmrc", "shamefully-hoist=false\nstrict-peer-dependencies=false\n"),
 
             PackageManagerKind.Bun => new PackageManagerProfile(
                 pm, "bun", "bun install", "bun run build",

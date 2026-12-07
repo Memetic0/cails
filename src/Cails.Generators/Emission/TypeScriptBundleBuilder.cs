@@ -29,28 +29,29 @@ public static class TypeScriptBundleBuilder
         CombinedGenerationModel model,
         SortedDictionary<string, StjTypeDescriptorModel>? descs = null)
     {
+        var (resolved, _) = DtoCollisionResolver.Resolve(model);
         var dtoByKey = new SortedDictionary<string, DtoTypeModel>(StringComparer.Ordinal);
-        foreach (var svc in model.Services) { foreach (var dto in svc.Dtos) { dtoByKey[dto.Key] = dto; } }
-        foreach (var err in model.Errors) { foreach (var dto in err.Dtos) { dtoByKey[dto.Key] = dto; } }
-        foreach (var ev in model.Events) { foreach (var dto in ev.Dtos) { dtoByKey[dto.Key] = dto; } }
+        foreach (var svc in resolved.Services) { foreach (var dto in svc.Dtos) { dtoByKey[dto.Key] = dto; } }
+        foreach (var err in resolved.Errors) { foreach (var dto in err.Dtos) { dtoByKey[dto.Key] = dto; } }
+        foreach (var ev in resolved.Events) { foreach (var dto in ev.Dtos) { dtoByKey[dto.Key] = dto; } }
 
         var sortedDtos = dtoByKey.Values
             .OrderBy(d => d.TsName, StringComparer.Ordinal)
             .ThenBy(d => d.Key, StringComparer.Ordinal)
             .ToList();
 
-        descs ??= CSharpProtoCodecEmitter.CollectAllDescriptors(model);
+        descs ??= CSharpProtoCodecEmitter.CollectAllDescriptors(resolved);
         var files = new List<GeneratedFileModel>
         {
             new("models.ts", TypeScriptModelsEmitter.Emit(sortedDtos)),
-            new("codecs.ts", TypeScriptProtoCodecEmitter.Emit(model, descs)),
-            new("errors.ts", TypeScriptErrorsAndEventsEmitter.EmitErrors(model.Errors, descs)),
-            new("events.ts", TypeScriptErrorsAndEventsEmitter.EmitEvents(model.Events, descs)),
-            new("index.ts", TypeScriptErrorsAndEventsEmitter.EmitBarrelIndex(model.Services)),
-            new("schema.proto", ProtoSchemaEmitter.Emit(model, descs)),
+            new("codecs.ts", TypeScriptProtoCodecEmitter.Emit(resolved, descs)),
+            new("errors.ts", TypeScriptErrorsAndEventsEmitter.EmitErrors(resolved.Errors, descs)),
+            new("events.ts", TypeScriptErrorsAndEventsEmitter.EmitEvents(resolved.Events, descs)),
+            new("index.ts", TypeScriptErrorsAndEventsEmitter.EmitBarrelIndex(resolved.Services)),
+            new("schema.proto", ProtoSchemaEmitter.Emit(resolved, descs)),
         };
 
-        foreach (var svc in model.Services.OrderBy(s => s.ServiceName, StringComparer.Ordinal))
+        foreach (var svc in resolved.Services.OrderBy(s => s.ServiceName, StringComparer.Ordinal))
         {
             files.Add(new GeneratedFileModel($"{svc.ServiceName}.ts", TypeScriptServiceEmitter.Emit(svc)));
         }

@@ -76,6 +76,14 @@ internal static unsafe partial class LinuxDesktopInterop
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     internal static partial int RunFileChooser(nint chooserHandle, byte* outBuf, int outBufLen);
 
+    [LibraryImport(Lib, EntryPoint = "cails_gtk_file_chooser_run_alloc")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    internal static partial int RunFileChooserAlloc(nint chooserHandle, out byte* outPtr);
+
+    [LibraryImport(Lib, EntryPoint = "cails_linux_free")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    internal static partial void NativeFree(void* ptr);
+
     [LibraryImport(Lib, EntryPoint = "cails_gtk_file_chooser_destroy")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     internal static partial void DestroyFileChooser(nint chooserHandle);
@@ -145,6 +153,14 @@ internal static unsafe partial class LinuxDesktopInterop
     [LibraryImport(Lib, EntryPoint = "cails_linux_sni_set_tooltip", StringMarshalling = StringMarshalling.Utf8)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     internal static partial void SniSetTooltip(nint sniHandle, string tooltip);
+
+    [LibraryImport(Lib, EntryPoint = "cails_linux_sni_set_icon")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    internal static partial void SniSetIcon(nint sniHandle, byte* pngBytes, int pngLen);
+
+    [LibraryImport(Lib, EntryPoint = "cails_linux_sni_set_menu")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    internal static partial void SniSetMenu(nint sniHandle, nint popupMenu);
 
     [LibraryImport(Lib, EntryPoint = "cails_linux_sni_is_registered")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]

@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Text;
+using System.Text.Encodings.Web;
 
 namespace Cails.Core.Bridge.Bootstrap;
 
@@ -12,6 +14,40 @@ public static class RuntimeBootstrapScript
 
     /// <summary>Gets the UTF-8 JavaScript source injected at DocumentStart into every Cails WebView.</summary>
     public static string GetSource() => CachedScript.Value;
+
+    /// <summary>
+    /// Gets the DocumentStart bootstrap script gated to initialize <c>window.__cails</c> only when
+    /// <c>window.location.origin</c> matches one of <paramref name="allowedOrigins"/>.
+    /// </summary>
+    public static string GetSource(IEnumerable<string>? allowedOrigins)
+    {
+        if (allowedOrigins is null)
+        {
+            return CachedScript.Value;
+        }
+
+        var sb = new StringBuilder(128 + CachedScript.Value.Length);
+        sb.Append("window.__cails_allowed_origins=[");
+        var first = true;
+        foreach (var origin in allowedOrigins)
+        {
+            if (string.IsNullOrWhiteSpace(origin)) { continue; }
+            if (!first) { sb.Append(','); }
+            first = false;
+            sb.Append('"')
+              .Append(JavaScriptEncoder.UnsafeRelaxedJsonEscaping.Encode(origin.Trim().TrimEnd('/').ToLowerInvariant()))
+              .Append('"');
+        }
+
+        if (first)
+        {
+            return CachedScript.Value;
+        }
+
+        sb.Append("];\n");
+        sb.Append(CachedScript.Value);
+        return sb.ToString();
+    }
 
     private static string LoadScript()
     {

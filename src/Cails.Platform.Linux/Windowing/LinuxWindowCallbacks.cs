@@ -42,7 +42,7 @@ internal static unsafe class LinuxWindowCallbacks
                 }
             }
 
-            return 1;
+            return 0;
         }
         catch
         {
@@ -91,6 +91,19 @@ internal static unsafe class LinuxWindowCallbacks
                 var raw = Marshal.PtrToStringUTF8((nint)uriListPtr) ?? string.Empty;
                 var paths = FileDropUriParser.ParseUriList(raw);
                 if (paths.Count > 0) { win.RaiseFilesDropped(paths, x, y); }
+            }
+        }
+        catch { /* Never unwind across native GTK frames. */ }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static void OnWindowEvent(nint userData, int kind, int a, int b, int c, int d)
+    {
+        try
+        {
+            if (GCHandle.FromIntPtr(userData).Target is LinuxWindowHandle win)
+            {
+                win.HandleNativeWindowEvent(kind, a, b, c, d);
             }
         }
         catch { /* Never unwind across native GTK frames. */ }

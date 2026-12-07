@@ -28,6 +28,9 @@ public sealed class AssetPipelineOptions
     /// <summary>Gets or sets an optional explicit CSP header overriding the default Production/Development policy.</summary>
     public string? ContentSecurityPolicy { get; set; }
 
+    /// <summary>Gets or sets the maximum permitted decompressed byte size for Brotli-compressed assets.</summary>
+    public int MaxDecompressedAssetBytes { get; set; } = Cails.Assets.Http.BrotliAssetDecoder.DefaultMaxDecompressedBytes;
+
     /// <summary>Returns the effective Content-Security-Policy value for HTML responses.</summary>
     public string GetEffectiveContentSecurityPolicy()
         => !string.IsNullOrWhiteSpace(ContentSecurityPolicy)

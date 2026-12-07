@@ -34,7 +34,8 @@ public sealed class NavigationPolicy : INavigationPolicy
         args.Cancel = true;
         _logger.NavigationBlocked(args.TargetUri.ToString(), args.WindowId);
 
-        if (_options.ExternalNavigationHandler is not null
+        if (args.IsMainFrame
+            && _options.ExternalNavigationHandler is not null
             && (string.Equals(args.TargetUri.Scheme, "https", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(args.TargetUri.Scheme, "http", StringComparison.OrdinalIgnoreCase)))
         {

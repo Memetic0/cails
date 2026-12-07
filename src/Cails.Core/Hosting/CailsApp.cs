@@ -103,8 +103,11 @@ public sealed class CailsApp : ICailsApp
         _ = _serviceProvider.GetService<IBridgeHost>();
         Platform.SecondInstanceLaunched += OnSecondInstanceForwarded;
 
-        var readyTaskTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void HandlePlatformReady(object? sender, EventArgs e) => _ = HandleReadyAsync(readyTaskTcs, ct);
+        using var readyCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task? readyTask = null;
+        var readyFailed = 0;
+        void HandlePlatformReady(object? sender, EventArgs e)
+            => readyTask ??= HandleReadyAsync(() => Volatile.Write(ref readyFailed, 1), readyCts.Token);
         Platform.Ready += HandlePlatformReady;
 
         int exitCode;
@@ -112,12 +115,19 @@ public sealed class CailsApp : ICailsApp
         {
             await _hooks.RunStartupAsync(ct).ConfigureAwait(false);
             exitCode = await Platform.RunAsync(ct).ConfigureAwait(false);
-            if (readyTaskTcs.Task.IsCompleted) { await readyTaskTcs.Task.ConfigureAwait(false); }
+            if (readyTask is not null) { await readyTask.ConfigureAwait(false); }
+            if (Volatile.Read(ref readyFailed) != 0 && exitCode == 0) { exitCode = 1; }
         }
         finally
         {
             Platform.Ready -= HandlePlatformReady;
             Platform.SecondInstanceLaunched -= OnSecondInstanceForwarded;
+            await readyCts.CancelAsync().ConfigureAwait(false);
+            if (readyTask is { IsCompleted: false })
+            {
+                try { await readyTask.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(false); } catch { }
+            }
+
             _stateMachine.TransitionTo(CailsAppState.Stopping);
             await _windowManager.CloseAllAsync(CancellationToken.None).ConfigureAwait(false);
             await _hooks.RunShutdownAsync(CancellationToken.None).ConfigureAwait(false);
@@ -135,21 +145,16 @@ public sealed class CailsApp : ICailsApp
         return _singleInstance.TryAcquireOrForwardAsync(_args, Environment.CurrentDirectory, ct);
     }
 
-    private async Task HandleReadyAsync(TaskCompletionSource readyTcs, CancellationToken ct)
+    private async Task HandleReadyAsync(Action onFailed, CancellationToken ct)
     {
         try
         {
             _stateMachine.TransitionTo(CailsAppState.Ready);
             await _hooks.RunReadyAsync(ct).ConfigureAwait(false);
-            _stateMachine.TransitionTo(CailsAppState.Running);
-            readyTcs.TrySetResult();
+            if (!ct.IsCancellationRequested) { _stateMachine.TransitionTo(CailsAppState.Running); }
         }
-        catch (Exception ex)
-        {
-            Logger.ReadyHookFailed(ex);
-            readyTcs.TrySetException(ex);
-            Platform.RequestShutdown(1);
-        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { Logger.ReadyHookFailed(ex); onFailed(); Platform.RequestShutdown(1); }
     }
 
     private void OnSecondInstanceForwarded(object? sender, SecondInstanceEventArgs e)

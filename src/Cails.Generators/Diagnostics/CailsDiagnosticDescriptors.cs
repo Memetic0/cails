@@ -42,12 +42,32 @@ internal static class CailsDiagnosticDescriptors
         isEnabledByDefault: true,
         description: "Place CancellationToken as the trailing parameter so generated TypeScript bindings map positional arguments cleanly.");
 
+    public static readonly DiagnosticDescriptor InvalidFieldTag = new(
+        id: "CAILS005",
+        title: "Invalid or duplicate CailsField protobuf tag",
+        messageFormat: "Invalid or duplicate [CailsField({0})] tag on '{1}.{2}': {3}",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "[CailsField] field numbers must be unique positive protobuf field numbers outside reserved ranges (19000-19999, >536870911, and 1001-1999 for method parameters).");
+
+    public static readonly DiagnosticDescriptor DtoNameCollision = new(
+        id: "CAILS006",
+        title: "DTO TypeScript name collision",
+        messageFormat: "DTO type '{0}' collides with '{1}' on TypeScript name '{2}'; disambiguated as '{3}'",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Two distinct C# DTO types in different namespaces share the same simple name; the second type was disambiguated with its namespace prefix.");
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "CAILS001" => UnsupportedType,
         "CAILS002" => OverloadCollision,
         "CAILS003" => StreamingOrBlockingWarning,
         "CAILS004" => CancellationTokenPosition,
+        "CAILS005" => InvalidFieldTag,
+        "CAILS006" => DtoNameCollision,
         _ => UnsupportedType,
     };
 }

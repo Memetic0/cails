@@ -6,10 +6,7 @@ using Cails.Platform.Abstractions.Windowing.Types;
 
 namespace Cails.Core.Windowing;
 
-/// <summary>
-/// Thread-safe implementation of <see cref="IWindowManager"/> coordinating UI-thread marshaling
-/// and the quit-on-last-window-closed shutdown policy.
-/// </summary>
+/// <summary>Thread-safe <see cref="IWindowManager"/> coordinating UI-thread marshaling and quit-on-last-window policy.</summary>
 public sealed class WindowManager : IWindowManager
 {
     private readonly IPlatformHost _platform;
@@ -17,23 +14,19 @@ public sealed class WindowManager : IWindowManager
     private readonly string? _devBoundsFilePath;
     private readonly CailsSecurityOptions? _securityOptions;
     private readonly ConcurrentDictionary<string, IWindowHandle> _windows = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, WindowEventSubscription> _subscriptions = new(StringComparer.Ordinal);
     private readonly Lock _stateLock = new();
     private int _nextId;
     private IWindowHandle? _main;
     private IWindowHandle? _focused;
+    private WindowBounds? _lastMainBounds;
     private bool _hasEverCreatedWindow;
     private bool _isShuttingDown;
 
-    internal WindowManager(
-        IPlatformHost platform,
-        bool quitOnLastWindowClosed,
-        string? devBoundsFilePath = null,
-        CailsSecurityOptions? securityOptions = null)
+    internal WindowManager(IPlatformHost platform, bool quitOnLastWindowClosed, string? devBoundsFilePath = null, CailsSecurityOptions? securityOptions = null)
     {
         _platform = platform ?? throw new ArgumentNullException(nameof(platform));
-        _quitOnLastWindowClosed = quitOnLastWindowClosed;
-        _devBoundsFilePath = devBoundsFilePath;
-        _securityOptions = securityOptions;
+        _quitOnLastWindowClosed = quitOnLastWindowClosed; _devBoundsFilePath = devBoundsFilePath; _securityOptions = securityOptions;
     }
 
     /// <inheritdoc />
@@ -62,7 +55,7 @@ public sealed class WindowManager : IWindowManager
     public async ValueTask<IWindowHandle> CreateMainAsync(WindowOptions options, string? windowId = null, CancellationToken ct = default)
     {
         var window = await CreateAsync(options, windowId, ct).ConfigureAwait(false);
-        lock (_stateLock) { _main = window; }
+        lock (_stateLock) { _main = window; _lastMainBounds = window.Bounds; }
         return window;
     }
 
@@ -97,15 +90,12 @@ public sealed class WindowManager : IWindowManager
             lock (_stateLock)
             {
                 _hasEverCreatedWindow = true;
-                _main ??= created;
+                if (_main is null) { _main = created; _lastMainBounds = created.Bounds; }
                 if (created.IsFocused) { _focused = created; }
             }
 
-            created.FocusChanged += (_, e) => OnWindowFocusChanged(created, e.IsFocused);
-            created.Moved += (_, e) => PersistMainBoundsIfTracked(created, e.Bounds);
-            created.Resized += (_, e) => PersistMainBoundsIfTracked(created, e.Bounds);
-            created.Closing += (_, _) => PersistMainBoundsIfTracked(created, created.Bounds);
-            created.Closed += (_, _) => OnWindowClosed(created);
+            _subscriptions[id] = new WindowEventSubscription(
+                created, OnWindowFocusChanged, PersistMainBoundsAsync, PersistMainBoundsOnClosing, OnWindowClosed);
 
             WindowCreated?.Invoke(this, created);
             return created;
@@ -123,25 +113,33 @@ public sealed class WindowManager : IWindowManager
 
     internal async ValueTask CloseAllAsync(CancellationToken ct = default)
     {
+        WindowBounds? finalBounds = null;
+        lock (_stateLock) { _isShuttingDown = true; finalBounds = _lastMainBounds; }
+
         if (Main is { } mainWindow)
         {
-            DevWindowBoundsStore.Save(_devBoundsFilePath, mainWindow.Bounds);
+            try
+            {
+                finalBounds = _platform.Dispatcher.CheckAccess()
+                    ? mainWindow.Bounds
+                    : await _platform.Dispatcher.InvokeAsync(() => mainWindow.Bounds, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         }
 
-        lock (_stateLock) { _isShuttingDown = true; }
-        foreach (var window in All)
-        {
-            await _platform.Dispatcher.InvokeAsync(window.Close, ct).ConfigureAwait(false);
-        }
+        if (finalBounds is { } b) { DevWindowBoundsStore.Save(_devBoundsFilePath, b); }
+        DevWindowBoundsStore.Flush();
+        foreach (var window in All) { await _platform.Dispatcher.InvokeAsync(window.Close, ct).ConfigureAwait(false); }
     }
 
-    private void PersistMainBoundsIfTracked(IWindowHandle window, WindowBounds bounds)
+    private void PersistMainBoundsAsync(IWindowHandle window, WindowBounds bounds)
     {
-        if (ReferenceEquals(Main, window))
-        {
-            DevWindowBoundsStore.Save(_devBoundsFilePath, bounds);
-        }
+        if (!ReferenceEquals(Main, window)) { return; }
+        lock (_stateLock) { _lastMainBounds = bounds; }
+        DevWindowBoundsStore.ScheduleSave(_devBoundsFilePath, bounds);
     }
+
+    private void PersistMainBoundsOnClosing(IWindowHandle window) => PersistMainBoundsAsync(window, window.Bounds);
 
     private void OnWindowFocusChanged(IWindowHandle window, bool isFocused)
     {
@@ -155,6 +153,7 @@ public sealed class WindowManager : IWindowManager
     private void OnWindowClosed(IWindowHandle window)
     {
         _windows.TryRemove(window.Id, out _);
+        if (_subscriptions.TryRemove(window.Id, out var sub)) { sub.Dispose(); }
 
         bool shouldShutdown;
         lock (_stateLock)
@@ -162,18 +161,11 @@ public sealed class WindowManager : IWindowManager
             if (ReferenceEquals(_focused, window)) { _focused = null; }
             if (ReferenceEquals(_main, window)) { _main = _windows.Values.FirstOrDefault(); }
 
-            shouldShutdown = !_isShuttingDown
-                && _hasEverCreatedWindow
-                && _windows.IsEmpty
-                && _quitOnLastWindowClosed
-                && !KeepAlive
-                && !_platform.Tray.HasActiveIcon;
+            shouldShutdown = !_isShuttingDown && _hasEverCreatedWindow && _windows.IsEmpty
+                && _quitOnLastWindowClosed && !KeepAlive && !_platform.Tray.HasActiveIcon;
         }
 
         WindowClosed?.Invoke(this, window);
-        if (shouldShutdown)
-        {
-            _platform.RequestShutdown(0);
-        }
+        if (shouldShutdown) { _platform.RequestShutdown(0); }
     }
 }

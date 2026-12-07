@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Cails.Conformance.Tests.Harness;
 using Cails.Platform.MacOS.Hosting;
 using Cails.Platform.MacOS.WebView;
 using Xunit;
@@ -67,6 +69,23 @@ public sealed class MacOSBackendTests
         Assert.Contains("lipo -create", csproj, StringComparison.Ordinal);
         Assert.Contains("-arch arm64", csproj, StringComparison.Ordinal);
         Assert.Contains("-arch x86_64", csproj, StringComparison.Ordinal);
+    }
+
+    [MacOSOnlyFact]
+    public void MacOSNativeArchiveContainsBothArm64AndX64Slices()
+    {
+        var archive = Path.Combine(FindRepoRoot(), "artifacts", "native", "macos", "libcails_macos.a");
+        Assert.True(File.Exists(archive), $"Expected universal macOS native archive at '{archive}'.");
+
+        var psi = new ProcessStartInfo("lipo") { RedirectStandardOutput = true, UseShellExecute = false };
+        psi.ArgumentList.Add("-archs");
+        psi.ArgumentList.Add(archive);
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to invoke lipo.");
+        var archs = proc.StandardOutput.ReadToEnd();
+        proc.WaitForExit();
+        Assert.Equal(0, proc.ExitCode);
+        Assert.Contains("arm64", archs, StringComparison.Ordinal);
+        Assert.Contains("x86_64", archs, StringComparison.Ordinal);
     }
 
     private static string FindRepoRoot()

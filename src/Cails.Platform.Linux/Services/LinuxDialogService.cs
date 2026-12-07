@@ -13,7 +13,6 @@ namespace Cails.Platform.Linux.Services;
 /// </summary>
 public sealed class LinuxDialogService : IDialogService
 {
-    private const int ResultBufferBytes = 65536;
     private readonly LinuxUiDispatcher? _dispatcher;
 
     /// <summary>Initializes a new standalone <see cref="LinuxDialogService"/>.</summary>
@@ -46,7 +45,7 @@ public sealed class LinuxDialogService : IDialogService
 
         return string.IsNullOrEmpty(joined)
             ? []
-            : joined.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            : joined.Split('\0', StringSplitOptions.RemoveEmptyEntries);
     }
 
     /// <inheritdoc />
@@ -154,11 +153,15 @@ public sealed class LinuxDialogService : IDialogService
 
         try
         {
-            var buf = new byte[ResultBufferBytes];
-            fixed (byte* ptr = buf)
+            var len = LinuxDesktopInterop.RunFileChooserAlloc(chooser, out var outPtr);
+            if (len <= 0 || outPtr is null) { return null; }
+            try
             {
-                var len = LinuxDesktopInterop.RunFileChooser(chooser, ptr, buf.Length);
-                return len > 0 ? Encoding.UTF8.GetString(buf, 0, Math.Min(len, buf.Length - 1)) : null;
+                return Encoding.UTF8.GetString(new ReadOnlySpan<byte>(outPtr, len));
+            }
+            finally
+            {
+                LinuxDesktopInterop.NativeFree(outPtr);
             }
         }
         finally

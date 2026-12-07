@@ -42,7 +42,7 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
         _menus = new LinuxMenuService(_dispatcher, () => _windows.Values);
         Menus = _menus;
         Dialogs = new LinuxDialogService(_dispatcher);
-        Tray = new LinuxTrayService();
+        Tray = new LinuxTrayService(_dispatcher);
         Clipboard = new LinuxClipboardService(_dispatcher);
         Screens = new LinuxScreenService(_dispatcher);
     }
@@ -145,7 +145,7 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnSchemeRequest(nint schemeReq, byte* methodPtr, byte* uriPtr, nint userData)
+    private static void OnSchemeRequest(nint schemeReq, nint webViewPtr, byte* methodPtr, byte* uriPtr, nint userData)
     {
         try
         {
@@ -155,7 +155,9 @@ public sealed unsafe class LinuxPlatformHost : IPlatformHost
                 return;
             }
 
-            LinuxSchemeRequestBridge.Dispatch(schemeReq, methodPtr, uriPtr, host._windows.Values.FirstOrDefault(), host._dispatcher);
+            var target = (webViewPtr != 0 ? host._windows.Values.FirstOrDefault(w => w.NativeWebView == webViewPtr) : null)
+                ?? host._windows.Values.FirstOrDefault();
+            LinuxSchemeRequestBridge.Dispatch(schemeReq, methodPtr, uriPtr, target, host._dispatcher);
         }
         catch { LinuxSchemeRequestBridge.TryFinishFault(schemeReq); }
     }

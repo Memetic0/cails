@@ -162,7 +162,7 @@ internal sealed unsafe class WebView2ComBridge : IDisposable
         }
 
         long token = 0;
-        var navHandler = WebView2CallbackHandler.CreateEvent((_, args) => WebView2EventAdapter.HandleNavigationStarting(_owner, args, _freeComStrings));
+        var navHandler = WebView2CallbackHandler.CreateEvent((_, args) => WebView2EventAdapter.HandleNavigationStarting(_owner, args, _freeComStrings, isMainFrame: true));
         var msgHandler = WebView2CallbackHandler.CreateEvent((_, args) => WebView2EventAdapter.HandleWebMessageReceived(_owner, args, _freeComStrings));
         var resHandler = WebView2CallbackHandler.CreateEvent((_, args) => WebView2EventAdapter.HandleWebResourceRequested(_owner, _environment, args, _freeComStrings));
         _handlers.AddRange([navHandler, msgHandler, resHandler]);
@@ -170,5 +170,6 @@ internal sealed unsafe class WebView2ComBridge : IDisposable
         _ = ((delegate* unmanaged[Stdcall]<nint, nint, long*, int>)wvVtbl[7])(wvPtr, navHandler.ComPointer, &token);
         _ = ((delegate* unmanaged[Stdcall]<nint, nint, long*, int>)wvVtbl[34])(wvPtr, msgHandler.ComPointer, &token);
         _ = ((delegate* unmanaged[Stdcall]<nint, nint, long*, int>)wvVtbl[55])(wvPtr, resHandler.ComPointer, &token);
+        WebView2NavigationHandlers.AttachAuxiliary(wvPtr, wvVtbl, _owner, _freeComStrings, _handlers);
     }
 }

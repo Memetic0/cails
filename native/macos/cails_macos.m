@@ -134,14 +134,21 @@ static void cails_ensure_task_registry(void) {
 }
 
 - (void)webView:(WKWebView*)webView decidePolicyForNavigationAction:(WKNavigationAction*)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
-    (void)webView;
+    BOOL isNewWin = (navigationAction.targetFrame == nil);
     if (self.navCb != NULL) {
         const char* uri = navigationAction.request.URL.absoluteString.UTF8String ?: "";
-        int32_t isMain = navigationAction.targetFrame.isMainFrame ? 1 : 0;
+        int32_t isMain = isNewWin
+            ? (navigationAction.sourceFrame.isMainFrame ? 1 : 0)
+            : (navigationAction.targetFrame.isMainFrame ? 1 : 0);
         if (self.navCb(self.userData, uri, isMain) == 0) {
             decisionHandler(WKNavigationActionPolicyCancel);
             return;
         }
+    }
+    if (isNewWin) {
+        [webView loadRequest:navigationAction.request];
+        decisionHandler(WKNavigationActionPolicyCancel);
+        return;
     }
     decisionHandler(WKNavigationActionPolicyAllow);
 }

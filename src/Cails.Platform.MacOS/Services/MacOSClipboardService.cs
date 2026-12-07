@@ -11,7 +11,6 @@ namespace Cails.Platform.MacOS.Services;
 public sealed class MacOSClipboardService : IClipboardService
 {
     private readonly MacOSUiDispatcher? _dispatcher;
-    private string? _fallbackText;
 
     /// <summary>Initializes a new instance of the <see cref="MacOSClipboardService"/> class.</summary>
     public MacOSClipboardService()
@@ -29,7 +28,7 @@ public sealed class MacOSClipboardService : IClipboardService
     public ValueTask<string?> GetTextAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsMacOS()) { return ValueTask.FromResult(_fallbackText); }
+        EnsureMacOS();
         return _dispatcher is { IsRunning: true } && !_dispatcher.CheckAccess()
             ? _dispatcher.InvokeAsync(ReadNativeText, ct)
             : ValueTask.FromResult(ReadNativeText());
@@ -40,8 +39,7 @@ public sealed class MacOSClipboardService : IClipboardService
     {
         ArgumentNullException.ThrowIfNull(text);
         ct.ThrowIfCancellationRequested();
-        _fallbackText = text;
-        if (!OperatingSystem.IsMacOS()) { return ValueTask.CompletedTask; }
+        EnsureMacOS();
         return _dispatcher is { IsRunning: true } && !_dispatcher.CheckAccess()
             ? _dispatcher.InvokeAsync(() => MacOSDesktopInterop.ClipboardSetText(text), ct)
             : RunSync(() => MacOSDesktopInterop.ClipboardSetText(text));
@@ -51,11 +49,18 @@ public sealed class MacOSClipboardService : IClipboardService
     public ValueTask ClearAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        _fallbackText = null;
-        if (!OperatingSystem.IsMacOS()) { return ValueTask.CompletedTask; }
+        EnsureMacOS();
         return _dispatcher is { IsRunning: true } && !_dispatcher.CheckAccess()
             ? _dispatcher.InvokeAsync(MacOSDesktopInterop.ClipboardClear, ct)
             : RunSync(MacOSDesktopInterop.ClipboardClear);
+    }
+
+    private static void EnsureMacOS()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            throw new PlatformNotSupportedException("MacOSClipboardService requires macOS.");
+        }
     }
 
     private static ValueTask RunSync(Action action)

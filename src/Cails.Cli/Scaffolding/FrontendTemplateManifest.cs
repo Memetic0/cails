@@ -46,6 +46,7 @@ internal static class FrontendTemplateManifest
             ("svelte-ts/svelte.config.js.tmpl", "frontend/svelte.config.js"),
             ("svelte-ts/vite.config.ts.tmpl", "frontend/vite.config.ts"),
             ("svelte-ts/index.html.tmpl", "frontend/index.html"),
+            ("svelte-ts/src/vite-env.d.ts.tmpl", "frontend/src/vite-env.d.ts"),
             ("svelte-ts/src/styles.css.tmpl", "frontend/src/styles.css"),
             ("svelte-ts/src/App.svelte.tmpl", "frontend/src/App.svelte"),
             ("svelte-ts/src/main.ts.tmpl", "frontend/src/main.ts"),

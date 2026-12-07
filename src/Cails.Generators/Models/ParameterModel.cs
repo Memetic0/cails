@@ -32,6 +32,7 @@ internal sealed class ParameterModel : IEquatable<ParameterModel>
     public string? CSharpDefaultExpr { get; }
     public string? DocSummary { get; }
     public int FieldTag { get; }
+    public bool UsesNullSentinel => HasDefault && Type.IsNullable && FieldTag is >= 1 and <= 999;
 
     public bool Equals(ParameterModel? other)
         => other is not null

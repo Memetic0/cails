@@ -84,21 +84,9 @@ Gio.bus_own_name(
 loop.run()
 """;
 
-    [Fact]
+    [LinuxDisplayFact]
     public async Task LiveLinuxGtk3MenusDialogsTrayClipboardScreensThemeAndFileDrop()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))
-            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
-        {
-            output.WriteLine("Skipping live GTK desktop test: DISPLAY/WAYLAND_DISPLAY not set.");
-            return;
-        }
-
         Process? watcherProc = null;
         var hasDbus = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS"));
         if (hasDbus)

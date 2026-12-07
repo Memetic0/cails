@@ -32,6 +32,7 @@ function createLoopbackTransport() {
   const listeners = new Set<(raw: string) => void>();
   const sent: string[] = [];
   const transport: TransportAdapter = {
+    name: "loopback",
     postMessage(raw: string) { sent.push(raw); },
     onMessage(handler) {
       listeners.add(handler);
@@ -254,6 +255,72 @@ describe("@cails/runtime binary gRPC + Protobuf + Mediator", () => {
     const r = new ProtoReader(badVarint);
     expect(r.nextTag()).toEqual([1, 0]);
     expect(() => r.readInt64BigInt()).toThrow(/varint/i);
+  });
+
+  test("dispose rejects in-flight calls and streams, malformed frames reject cleanly, concurrent stream next preserves order, and invalid flags/UTF-8 throw", async () => {
+    // 1. dispose() rejects pending unary calls and terminates active streams without hanging.
+    const loop = createLoopbackTransport();
+    const client = new CailsRuntimeClient(loop.transport);
+    const pendingUnary = client.unary("/Slow/Op", new Uint8Array(), () => 1).catch((err) => err);
+    const pendingStream = client.serverStream("/Slow/Stream", new Uint8Array(), () => 1);
+    const iter = pendingStream[Symbol.asyncIterator]();
+    const pendingNext = iter.next().catch((err) => err);
+
+    client.dispose();
+    expect(await pendingUnary).toBeInstanceOf(CailsError);
+    expect(await pendingNext).toBeInstanceOf(CailsError);
+    await expect(client.unary("/After/Dispose", new Uint8Array(), () => 1)).rejects.toBeInstanceOf(CailsError);
+
+    // 2. Malformed gRPC frame (bad compression flag 0x01) rejects pending unary call instead of hanging.
+    const loop2 = createLoopbackTransport();
+    const client2 = new CailsRuntimeClient(loop2.transport);
+    const badReplyP = client2.unary("/Bad/Frame", new Uint8Array(), () => 1);
+    const reqEnv = decodeEnvelope(loop2.sent[0]!);
+    const compressedFrame = new Uint8Array([0x01, 0x00, 0x00, 0x00, 0x00]);
+    loop2.deliverFromHost(encodeEnvelope({ id: reqEnv.id, kind: GrpcWireKind.UnaryReply, grpcFrame: compressedFrame }));
+    await expect(badReplyP).rejects.toBeInstanceOf(CailsError);
+
+    // 3. Concurrent iterator.next() calls receive sequential chunks in strict FIFO order.
+    const s = client2.serverStream("/Concurrent/Stream", new Uint8Array(), (r) => { r.nextTag(); return r.readInt32(); });
+    const sEnv = decodeEnvelope(loop2.sent[1]!);
+    const sIter = s[Symbol.asyncIterator]();
+    const pFirst = sIter.next();
+    const pSecond = sIter.next();
+    loop2.deliverFromHost(encodeEnvelope({ id: sEnv.id, kind: GrpcWireKind.StreamData, seq: 0, grpcFrame: packGrpcFrame(new ProtoWriter().writeInt32Field(1, 101).finish()) }));
+    loop2.deliverFromHost(encodeEnvelope({ id: sEnv.id, kind: GrpcWireKind.StreamData, seq: 1, grpcFrame: packGrpcFrame(new ProtoWriter().writeInt32Field(1, 202).finish()) }));
+    loop2.deliverFromHost(encodeEnvelope({ id: sEnv.id, kind: GrpcWireKind.Trailers }));
+    const [r1, r2, r3] = await Promise.all([pFirst, pSecond, sIter.next()]);
+    expect(r1).toEqual({ done: false, value: 101 });
+    expect(r2).toEqual({ done: false, value: 202 });
+    expect(r3.done).toBe(true);
+
+    // 4. Mediator isolates throwing subscriber so remaining subscribers still receive events.
+    let secondCalled = false;
+    client2.mediator.subscribe("iso:topic", () => "x", () => { throw new Error("subscriber boom"); });
+    client2.mediator.subscribe("iso:topic", () => "x", () => { secondCalled = true; });
+    loop2.deliverFromHost(encodeEnvelope({ id: "", kind: GrpcWireKind.Notification, path: "iso:topic", grpcFrame: packGrpcFrame(new Uint8Array()) }));
+    expect(secondCalled).toBe(true);
+    client2.dispose();
+
+    // 5. unpackGrpcFrame rejects non-zero flag byte and ProtoReader rejects invalid UTF-8 bytes.
+    expect(() => unpackGrpcFrame(new Uint8Array([0x01, 0x00, 0x00, 0x00, 0x00]))).toThrow(/flag/i);
+    const badUtf8 = new ProtoReader(new Uint8Array([0x0A, 0x02, 0xFF, 0xFE]));
+    expect(badUtf8.nextTag()).toEqual([1, 2]);
+    expect(() => badUtf8.readString()).toThrow();
+
+    // 6. detectPlatformTransport chains existing __cails_receive without clobbering it.
+    const receivedA: string[] = [];
+    const receivedB: string[] = [];
+    const wkGlobals: CailsHostGlobals = {
+      webkit: { messageHandlers: { cails: { postMessage: () => {} } } },
+    };
+    const tA = detectPlatformTransport(wkGlobals);
+    const tB = detectPlatformTransport(wkGlobals);
+    tA.onMessage((m) => receivedA.push(m));
+    tB.onMessage((m) => receivedB.push(m));
+    wkGlobals.__cails_receive?.("gp1:TEST");
+    expect(receivedA).toEqual(["gp1:TEST"]);
+    expect(receivedB).toEqual(["gp1:TEST"]);
   });
 
   test("minified IIFE bootstrap bundle is <= 6 KB gzipped", () => {

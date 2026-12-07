@@ -102,22 +102,22 @@ internal static class StjObjectAnalyzer
         }
 
         var objProps = new List<StjObjectPropModel>(rawProps.Count);
-        var nextTag = 1;
-        foreach (var rp in rawProps)
+        var propSymbols = rawProps.Select(static rp => (ISymbol)rp.Symbol).ToList();
+        var propTags = FieldTagAllocator.Allocate(
+            propSymbols, typeSym.Name, collector.Compilation, collector.Diagnostics, reserveNullSentinelRange: false, collector.CancellationToken);
+        for (var i = 0; i < rawProps.Count; i++)
         {
+            var rp = rawProps[i];
             var matched = matchedPropNames.Contains(rp.Symbol.Name);
             var hasPublicSetter = rp.Symbol.SetMethod is { DeclaredAccessibility: Accessibility.Public };
             var isInitOnly = !matched && hasPublicSetter && rp.Symbol.SetMethod!.IsInitOnly;
             var isRequired = rp.Symbol.IsRequired;
             var settable = !matched && hasPublicSetter && !isInitOnly;
-            var explicitTag = MediatorHandlerScanner.TryGetExplicitFieldTag(rp.Symbol);
-            var fieldTag = explicitTag ?? nextTag;
-            nextTag = Math.Max(nextTag + 1, fieldTag + 1);
             var int64Str = rp.Symbol.GetAttributes().Any(a =>
                 string.Equals(a.AttributeClass?.ToDisplayString(), WellKnownMetadataNames.CailsInt64AsStringAttribute, StringComparison.Ordinal));
             objProps.Add(new StjObjectPropModel(
                 rp.Symbol.Name, rp.JsonName, rp.CSharpType, rp.TypePropName,
-                settable, matched, collector.IsPolymorphicProp(rp.TypePropName), fieldTag, int64Str, isInitOnly, isRequired));
+                settable, matched, collector.IsPolymorphicProp(rp.TypePropName), propTags[i], int64Str, isInitOnly, isRequired));
         }
 
         return new StjTypeDescriptorModel(

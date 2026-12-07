@@ -90,7 +90,20 @@ public static class ProjectScaffolder
         };
     }
 
-    private static void WriteVendoredRuntime(string vendorDir)
+    /// <summary>
+    /// Refreshes the vendored <c>@cails/runtime</c> files in <paramref name="frontendDir"/> when present so
+    /// existing projects stay in sync after upgrading the <c>cails</c> CLI.
+    /// </summary>
+    /// <returns><see langword="true"/> if any vendored file was created or updated.</returns>
+    public static bool SyncVendoredRuntimeIfPresent(string frontendDir)
+    {
+        if (string.IsNullOrWhiteSpace(frontendDir)) { return false; }
+        var vendorDir = Path.Combine(Path.GetFullPath(frontendDir), "vendor", "@cails", "runtime");
+        if (!Directory.Exists(vendorDir)) { return false; }
+        return WriteVendoredRuntime(vendorDir);
+    }
+
+    private static bool WriteVendoredRuntime(string vendorDir)
     {
         const string pkgJson = """
             {
@@ -108,9 +121,22 @@ public static class ProjectScaffolder
             }
             """;
 
-        WriteFile(Path.Combine(vendorDir, "package.json"), pkgJson + "\n");
-        WriteFile(Path.Combine(vendorDir, "index.js"), EmbeddedTemplateCatalog.ReadVendorRuntimeAsset("index.js"));
-        WriteFile(Path.Combine(vendorDir, "index.d.ts"), EmbeddedTemplateCatalog.ReadVendorRuntimeAsset("index.d.ts"));
+        var changed = false;
+        changed |= WriteFileIfChanged(Path.Combine(vendorDir, "package.json"), pkgJson + "\n");
+        changed |= WriteFileIfChanged(Path.Combine(vendorDir, "index.js"), EmbeddedTemplateCatalog.ReadVendorRuntimeAsset("index.js"));
+        changed |= WriteFileIfChanged(Path.Combine(vendorDir, "index.d.ts"), EmbeddedTemplateCatalog.ReadVendorRuntimeAsset("index.d.ts"));
+        return changed;
+    }
+
+    private static bool WriteFileIfChanged(string fullPath, string content)
+    {
+        if (File.Exists(fullPath) && string.Equals(File.ReadAllText(fullPath, Utf8NoBom), content, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        WriteFile(fullPath, content);
+        return true;
     }
 
     private static void WriteTemplate(string root, string resourceRelPath, string targetRelPath, IReadOnlyDictionary<string, string> tokens)

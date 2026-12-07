@@ -44,17 +44,9 @@ public sealed class LinuxWebKitConformanceTests(ITestOutputHelper output)
         return (a, b);
     }
 
-    [Fact]
+    [LinuxDisplayFact]
     public async Task LiveLinuxWebKit2GtkFullBridgeConformanceAndZeroTcpPorts()
     {
-        if (!OperatingSystem.IsLinux()) { return; }
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))
-            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
-        {
-            output.WriteLine("Skipping live GTK/WebKit2GTK conformance: neither DISPLAY nor WAYLAND_DISPLAY is set.");
-            return;
-        }
-
         var reportTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var serverSawCancellation = 0;
 
@@ -199,20 +191,12 @@ public sealed class LinuxWebKitConformanceTests(ITestOutputHelper output)
 
         var medianLatencyMs = root.GetProperty("medianLatencyMs").GetDouble();
         output.WriteLine($"Linux WebKit2GTK median binary gRPC latency: {medianLatencyMs:F3} ms");
-        Assert.True(medianLatencyMs < 15.0, $"Expected low in-memory gRPC latency, got {medianLatencyMs:F3} ms.");
+        Assert.True(medianLatencyMs <= 1.5, $"Expected low in-memory gRPC latency (<= 1.5 ms), got {medianLatencyMs:F3} ms.");
     }
 
-    [Fact]
+    [LinuxDisplayFact]
     public async Task LiveLinuxWebKit2GtkBlocksSubframeBridgeInjectionAndForgedRpc()
     {
-        if (!OperatingSystem.IsLinux()) { return; }
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))
-            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
-        {
-            output.WriteLine("Skipping live GTK/WebKit2GTK iframe isolation test: neither DISPLAY nor WAYLAND_DISPLAY is set.");
-            return;
-        }
-
         var reportTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secretPingCalls = 0;
 
@@ -291,17 +275,9 @@ public sealed class LinuxWebKitConformanceTests(ITestOutputHelper output)
         Assert.Equal(0, Volatile.Read(ref secretPingCalls));
     }
 
-    [Fact]
+    [LinuxDisplayFact]
     public async Task LiveLinuxWebKit2GtkBlocksSandboxedNullOriginCorsAndSurvivesDispatcherPostException()
     {
-        if (!OperatingSystem.IsLinux()) { return; }
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))
-            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
-        {
-            output.WriteLine("Skipping live GTK/WebKit2GTK CORS & dispatcher fault test: neither DISPLAY nor WAYLAND_DISPLAY is set.");
-            return;
-        }
-
         var corsReportTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var dispatcherRecovered = false;
 

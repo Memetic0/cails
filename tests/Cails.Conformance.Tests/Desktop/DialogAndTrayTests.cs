@@ -144,14 +144,9 @@ public sealed class DialogAndTrayTests
         Assert.True(stayedRunningAfterClose);
     }
 
-    [Fact]
+    [LinuxOnlyFact]
     public void LinuxTrayServiceFallsBackGracefullyWhenNoStatusNotifierWatcherExists()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
         var trayService = new LinuxTrayService();
         Assert.False(trayService.HasActiveIcon);
 

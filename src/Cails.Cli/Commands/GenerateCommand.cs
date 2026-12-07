@@ -3,6 +3,7 @@ using Cails.Cli.Bindings;
 using Cails.Cli.Manifest;
 using Cails.Cli.Parsing;
 using Cails.Cli.Parsing.Types;
+using Cails.Cli.Scaffolding;
 
 namespace Cails.Cli.Commands;
 
@@ -44,7 +45,9 @@ public sealed class GenerateCommand : ICliCommand
 
         var sw = Stopwatch.StartNew();
         var csprojPath = Path.GetFullPath(Path.Combine(loaded.ProjectRoot, loaded.Manifest.Backend!.Project));
-        var bindingsOut = Path.GetFullPath(Path.Combine(loaded.ProjectRoot, loaded.Manifest.Frontend!.BindingsOutDir));
+        var frontendDir = Path.GetFullPath(Path.Combine(loaded.ProjectRoot, loaded.Manifest.Frontend!.Dir));
+        var bindingsOut = Path.GetFullPath(Path.Combine(loaded.ProjectRoot, loaded.Manifest.Frontend.BindingsOutDir));
+        ProjectScaffolder.SyncVendoredRuntimeIfPresent(frontendDir);
         var changed = RoslynProjectBindingsGenerator.Generate(csprojPath, bindingsOut, ct: ct);
         sw.Stop();
 

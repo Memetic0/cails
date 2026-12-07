@@ -5,6 +5,7 @@ using Cails.Cli.Bindings;
 using Cails.Cli.Manifest;
 using Cails.Cli.Parsing;
 using Cails.Cli.Parsing.Types;
+using Cails.Cli.Scaffolding;
 
 namespace Cails.Cli.Commands;
 
@@ -41,6 +42,7 @@ public sealed partial class BuildCommand : ICliCommand
         var frontendDir = Path.GetFullPath(Path.Combine(projectRoot, manifest.Frontend!.Dir));
         var bindingsOut = Path.GetFullPath(Path.Combine(projectRoot, manifest.Frontend.BindingsOutDir));
         var distDir = Path.GetFullPath(Path.Combine(projectRoot, manifest.Frontend.DistDir));
+        ProjectScaffolder.SyncVendoredRuntimeIfPresent(frontendDir);
         RoslynProjectBindingsGenerator.Generate(csprojPath, bindingsOut, ct: ct);
 
         if (!options.HasFlag("skip-frontend"))

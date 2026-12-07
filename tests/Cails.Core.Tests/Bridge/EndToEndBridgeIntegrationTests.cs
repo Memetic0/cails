@@ -10,6 +10,7 @@ using Cails.Core.Bridge.Protocol.Types;
 using Cails.Core.DependencyInjection;
 using Cails.Core.Desktop;
 using Cails.Core.Hosting;
+using Cails.Core.Security.Types;
 using Cails.Platform.Abstractions.WebView.Types;
 using Cails.Platform.Abstractions.Windowing.Types;
 using Cails.Platform.Mock.Hosting;
@@ -61,7 +62,8 @@ public sealed class EndToEndBridgeIntegrationTests
 
         await app.Dispatcher.InvokeAsync(() => { });
         Assert.Single(win.MockWebView.DocumentStartScripts);
-        Assert.Equal(RuntimeBootstrapScript.GetSource(), win.MockWebView.DocumentStartScripts[0]);
+        var expectedBootstrap = RuntimeBootstrapScript.GetSource(app.Services.GetRequiredService<CailsSecurityOptions>().AllowedMessageOrigins);
+        Assert.Equal(expectedBootstrap, win.MockWebView.DocumentStartScripts[0]);
 
         var assetResponse = await win.MockWebView.SimulateAssetFetchAsync(
             new WebViewAssetRequest("GET", new Uri("cails://app/"), new Dictionary<string, string>()));

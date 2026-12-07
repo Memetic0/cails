@@ -51,27 +51,30 @@ public sealed class NoteBridgeService(IMediator mediator)
 
 ## Wire Protocol Contract
 
-Every call across `WebView2`, `WKWebView`, or `WebKit2GTK` uses a length-prefixed **5-byte gRPC frame** (`1-byte flags + 4-byte big-endian payload length + Protobuf v3 bytes`):
+Every call across `WebView2`, `WKWebView`, or `WebKit2GTK` uses a length-prefixed **5-byte gRPC frame** (`1-byte flags (must be 0x00) + 4-byte big-endian payload length + Protobuf v3 bytes`) with strict UTF-8 decoding, a **16 MiB maximum payload cap**, and a **64-level Protobuf recursion depth limit**:
 
-| Wire Kind | Direction | Purpose |
-| :--- | :--- | :--- |
-| `UnaryCall` | JS -> C# | Invokes `/ServiceName/MethodName` with Protobuf request payload |
-| `UnaryReply` | C# -> JS | Returns binary Protobuf response bytes |
-| `ServerStreamCall` | JS -> C# | Opens an `IAsyncEnumerable<T>` server stream |
-| `StreamData` | C# -> JS | Ordered Protobuf stream item (`seq = 0, 1, 2, ...`) |
-| `Trailers` | C# -> JS | Terminal gRPC status (`Ok`, `Cancelled`, `InvalidArgument`, `Internal`) |
-| `Cancel` | JS -> C# | Cancels the linked `CancellationTokenSource` for an active call/stream |
-| `Notification` | Bidirectional | First-party `IMediator` pub/sub topic event |
+| Ordinal | Wire Kind | Direction | Purpose |
+| :--- | :--- | :--- | :--- |
+| `1` | `UnaryCall` | JS -> C# | Invokes `/ServiceName/MethodName` with Protobuf request payload |
+| `2` | `ServerStreamCall` | JS -> C# | Opens an `IAsyncEnumerable<T>` server stream |
+| `3` | `UnaryReply` | C# -> JS | Returns binary Protobuf response bytes |
+| `4` | `StreamData` | C# -> JS | Ordered Protobuf stream item (`seq = 0, 1, 2, ...`) |
+| `5` | `Trailers` | C# -> JS | Terminal gRPC status (`Ok`, `Cancelled`, `InvalidArgument`, `Internal`) |
+| `6` | `Cancel` | JS -> C# | Cancels the linked `CancellationTokenSource` for an active call/stream |
+| `7` | `Notification` | Bidirectional | First-party `IMediator` pub/sub topic event |
 
-## Supported DTO Shapes, Binary Fields, and 64/128-bit Integers
+## Supported DTO Shapes, Binary Fields, Null Sentinels, and Diagnostics
 
 `Cails.Generators` and `cails generate bindings` support:
 
 - **Positional and property-initialized DTOs:** Positional `record` types as well as classes/records using `{ get; set; }`, `{ get; init; }`, and C# `required` properties decorated with `[CailsField(n)]`.
-- **Nullable value-type returns and optional fields:** Unary and streaming methods may return nullable value types (`Task<int?>`, `ValueTask<T?>`, `IAsyncEnumerable<int?>`), and nullable DTO properties (`T?`) map to optional Proto3 fields and `T | undefined` in TypeScript.
-- **Raw binary DTO properties:** `byte[]` and `ReadOnlyMemory<byte>` DTO fields encode as Proto3 `bytes` and map directly to `Uint8Array` in TypeScript without Base64 overhead inside the Protobuf payload.
+- **Nullable returns, properties, and optional defaults:** Unary and streaming methods may return nullable value types (`Task<int?>`, `ValueTask<T?>`, `IAsyncEnumerable<int?>`), and nullable DTO properties (`T?`) map to optional Proto3 fields and `T | null` in TypeScript. For nullable parameters with non-null C# defaults (e.g., `string? tag = "default"`), generated bindings emit a companion boolean null-sentinel field (`1000 + FieldTag`) so passing `null` from TypeScript is preserved distinctly from omitting (`undefined`) the argument.
+- **Raw binary DTO properties:** `byte[]` and `ReadOnlyMemory<byte>` parameters, returns, and DTO fields encode as Proto3 `bytes` and map directly to `Uint8Array` in TypeScript without Base64 overhead inside the Protobuf payload.
 - **64-bit and 128-bit integer precision:** Annotate `long` or `ulong` DTO properties with `[CailsInt64AsString]` to emit decimal `string` values in TypeScript (`writeInt64Field` / `writeUInt64Field` and `readInt64String` / `readUInt64String`). `Int128` and `UInt128` always serialize as decimal `string` across the wire.
-- **Transitive project and NuGet type discovery:** Standalone `cails generate bindings` resolves `[CailsService]` types, shared DTOs, and enums across transitive `<ProjectReference>` projects and `project.assets.json` NuGet dependencies.
+- **Polymorphism & cross-namespace disambiguation:** `[JsonPolymorphic]` / `[JsonDerivedType]` unions are discovered regardless of declaration or traversal order, and cross-namespace DTO simple-name collisions are disambiguated automatically (`CAILS006`).
+- **Publish-time metadata stripping & `protoc`-valid schema:** `Cails.Generators` emits a `protoc`-compatible `schema.proto` alongside TypeScript bindings. During `PublishAot` / `PublishSingleFile` builds (`CailsStripBindingsMetadata=true`), compile-time `[AssemblyMetadata("Cails.Binding:*")]` source attributes are stripped from the final binary after the pre-compile binding pass finishes.
+- **Roslyn analyzer diagnostics (`CAILS001`–`CAILS006`):** `CAILS001` (Error: unsupported type), `CAILS002` (Error: duplicate exposed method name), `CAILS003` (Warning: streaming method missing `CancellationToken` or semantic blocking call such as `Task.Result`/`Task.Wait`/`Thread.Sleep`), `CAILS004` (Error: non-trailing `CancellationToken`), `CAILS005` (Error: invalid, reserved, or duplicate `[CailsField]` tag), and `CAILS006` (Warning: cross-namespace DTO simple-name collision disambiguated with namespace prefix).
+- **Transitive project and NuGet type discovery:** Standalone `cails generate bindings` resolves `[CailsService]` types, shared DTOs, and enums across transitive `<ProjectReference>` projects and `project.assets.json` NuGet dependencies, and refreshes any vendored `@cails/runtime` files when present.
 
 ## Consuming Generated TypeScript Bindings
 

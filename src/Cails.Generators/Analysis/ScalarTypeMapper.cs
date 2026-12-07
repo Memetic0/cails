@@ -36,8 +36,8 @@ internal static class ScalarTypeMapper
         var ts = isNullable ? "Uint8Array | null" : "Uint8Array";
         model = new TypeUsageModel(
             csType,
-            "global::System.Byte[]",
-            "Type_ByteArray",
+            isRomByte ? "global::System.ReadOnlyMemory<byte>" : "global::System.Byte[]",
+            isRomByte ? "Type_ReadOnlyMemory_Byte" : "Type_ByteArray",
             ts,
             isNullable,
             isByteBuffer: true,

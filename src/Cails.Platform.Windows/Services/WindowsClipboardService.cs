@@ -9,17 +9,11 @@ namespace Cails.Platform.Windows.Services;
 /// </summary>
 public sealed class WindowsClipboardService : IClipboardService
 {
-    private string? _fallbackText;
-
     /// <inheritdoc />
     public ValueTask<string?> GetTextAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsWindows())
-        {
-            return ValueTask.FromResult(_fallbackText);
-        }
-
+        EnsureWindows();
         return ValueTask.FromResult(ReadWin32Text());
     }
 
@@ -28,12 +22,8 @@ public sealed class WindowsClipboardService : IClipboardService
     {
         ArgumentNullException.ThrowIfNull(text);
         ct.ThrowIfCancellationRequested();
-        _fallbackText = text;
-        if (OperatingSystem.IsWindows())
-        {
-            WriteWin32Text(text);
-        }
-
+        EnsureWindows();
+        WriteWin32Text(text);
         return ValueTask.CompletedTask;
     }
 
@@ -41,14 +31,22 @@ public sealed class WindowsClipboardService : IClipboardService
     public ValueTask ClearAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        _fallbackText = null;
-        if (OperatingSystem.IsWindows() && Win32ClipboardInterop.OpenClipboard(0))
+        EnsureWindows();
+        if (Win32ClipboardInterop.OpenClipboard(0))
         {
             try { Win32ClipboardInterop.EmptyClipboard(); }
             finally { Win32ClipboardInterop.CloseClipboard(); }
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    private static void EnsureWindows()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("WindowsClipboardService requires Windows.");
+        }
     }
 
     private static string? ReadWin32Text()

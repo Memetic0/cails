@@ -27,7 +27,7 @@ public sealed class WindowsScreenService : IScreenService
     {
         if (!OperatingSystem.IsWindows())
         {
-            return [FallbackPrimary];
+            throw new PlatformNotSupportedException("WindowsScreenService requires Windows.");
         }
 
         var screens = EnumerateNativeScreens();

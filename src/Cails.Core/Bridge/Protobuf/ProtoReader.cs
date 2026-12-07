@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using System.Text.Unicode;
 using Cails.Core.Bridge.Protobuf.Types;
 
 namespace Cails.Core.Bridge.Protobuf;
@@ -102,7 +103,9 @@ public ref struct ProtoReader
     public string ReadString()
     {
         var slice = ReadLengthDelimitedSpan();
-        return slice.IsEmpty ? string.Empty : Encoding.UTF8.GetString(slice);
+        if (slice.IsEmpty) { return string.Empty; }
+        if (!Utf8.IsValid(slice)) { throw new FormatException("Invalid UTF-8 sequence in Protobuf string."); }
+        return Encoding.UTF8.GetString(slice);
     }
 
     /// <summary>Reads a length-delimited byte array.</summary>

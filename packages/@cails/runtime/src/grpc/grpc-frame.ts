@@ -13,6 +13,9 @@ export function unpackGrpcFrame(frame: Uint8Array): Uint8Array {
   if (frame.length < GRPC_HEADER_SIZE) {
     throw new Error(`Truncated gRPC frame: ${frame.length} bytes`);
   }
+  if (frame[0] !== GRPC_DATA_FLAG) {
+    throw new Error(`Unsupported gRPC frame flag: 0x${frame[0]!.toString(16)}`);
+  }
   const declaredLen = new DataView(frame.buffer, frame.byteOffset, GRPC_HEADER_SIZE).getUint32(1, false);
   if (declaredLen !== frame.length - GRPC_HEADER_SIZE) {
     throw new Error(`Invalid gRPC frame length: header=${declaredLen}, actual=${frame.length - GRPC_HEADER_SIZE}`);

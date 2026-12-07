@@ -8,9 +8,7 @@ using Cails.Platform.Linux.WebView;
 
 namespace Cails.Platform.Linux.Windowing;
 
-/// <summary>
-/// GTK 3 top-level window hosting a <see cref="LinuxWebViewHandle"/>.
-/// </summary>
+/// <summary>GTK 3 top-level window hosting a <see cref="LinuxWebViewHandle"/>.</summary>
 public sealed unsafe class LinuxWindowHandle : IWindowHandle
 {
     private readonly LinuxUiDispatcher _dispatcher;
@@ -38,18 +36,13 @@ public sealed unsafe class LinuxWindowHandle : IWindowHandle
             &LinuxWindowCallbacks.OnJsMessage, &LinuxWindowCallbacks.OnNavigate,
             &LinuxWindowCallbacks.OnClosing, &LinuxWindowCallbacks.OnClosed, GCHandle.ToIntPtr(_selfHandle));
 
+        NativeWebView = LinuxWebKitInterop.GetWindowWebView(_nativeHandle);
+        LinuxGtkInterop.SetWindowEventCallback(_nativeHandle, &LinuxWindowCallbacks.OnWindowEvent);
         _webView.AttachNativeHandle(_nativeHandle);
-        if (options.EnableFileDrop)
-        {
-            LinuxDesktopInterop.EnableFileDrop(_nativeHandle, &LinuxWindowCallbacks.OnFileDrop, GCHandle.ToIntPtr(_selfHandle));
-        }
+        if (options.EnableFileDrop) { LinuxDesktopInterop.EnableFileDrop(_nativeHandle, &LinuxWindowCallbacks.OnFileDrop, GCHandle.ToIntPtr(_selfHandle)); }
 
         if (options.Visible) { LinuxGtkInterop.Show(_nativeHandle); }
-        if (options.InitialUri is not null)
-        {
-            var initialUri = options.InitialUri;
-            _dispatcher.Post(() => { if (!_closed) { _webView.Navigate(initialUri); } });
-        }
+        if (options.InitialUri is { } initialUri) { _dispatcher.Post(() => { if (!_closed) { _webView.Navigate(initialUri); } }); }
     }
 
     /// <inheritdoc />
@@ -71,14 +64,12 @@ public sealed unsafe class LinuxWindowHandle : IWindowHandle
 
     internal LinuxWebViewHandle LinuxWebView => _webView;
     internal nint NativeHandle => _nativeHandle;
+    internal nint NativeWebView { get; private set; }
 
     internal void SimulateNativeFileDrop(string uriList, double x, double y)
     {
         _dispatcher.VerifyAccess();
-        if (_nativeHandle != 0)
-        {
-            LinuxDesktopInterop.SimulateUriDrop(_nativeHandle, uriList, x, y);
-        }
+        if (_nativeHandle != 0) { LinuxDesktopInterop.SimulateUriDrop(_nativeHandle, uriList, x, y); }
     }
 
     /// <inheritdoc />
@@ -141,7 +132,7 @@ public sealed unsafe class LinuxWindowHandle : IWindowHandle
     public void Close()
     {
         _dispatcher.VerifyAccess();
-        if (_closed) { return; }
+        if (_closed || RaiseClosing()) { return; }
         LinuxGtkInterop.Close(_nativeHandle);
     }
 
@@ -152,13 +143,24 @@ public sealed unsafe class LinuxWindowHandle : IWindowHandle
         return args.Cancel;
     }
 
+    internal void HandleNativeWindowEvent(int kind, int a, int b, int c, int d)
+    {
+        if (kind == 1 && c > 0 && d > 0)
+        {
+            var prev = Bounds;
+            var next = new WindowBounds(a, b, c, d);
+            Bounds = next;
+            if (prev.X != next.X || prev.Y != next.Y) { Moved?.Invoke(this, new WindowBoundsChangedEventArgs(next)); }
+            if (prev.Width != next.Width || prev.Height != next.Height) { Resized?.Invoke(this, new WindowBoundsChangedEventArgs(next)); }
+        }
+        else if (kind == 2 && IsFocused != (a != 0)) { IsFocused = a != 0; FocusChanged?.Invoke(this, new WindowFocusChangedEventArgs(IsFocused)); }
+        else if (kind == 3 && State != (WindowState)a) { State = (WindowState)a; StateChanged?.Invoke(this, new WindowStateChangedEventArgs(State)); }
+    }
+
     internal void CompleteClosed()
     {
         if (_closed) { return; }
-        _closed = true;
-        _nativeHandle = 0;
-        IsVisible = false;
-        IsFocused = false;
+        _closed = true; _nativeHandle = 0; NativeWebView = 0; IsVisible = false; IsFocused = false;
         Closed?.Invoke(this, EventArgs.Empty);
     }
 

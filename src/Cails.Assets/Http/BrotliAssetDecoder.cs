@@ -1,25 +1,56 @@
+using System.Buffers;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace Cails.Assets.Http;
 
 /// <summary>
-/// Provides Brotli decompression and deterministic SHA-256 HTTP ETag generation for static assets.
+/// Provides bounded Brotli decompression and deterministic SHA-256 HTTP ETag generation for static assets.
 /// </summary>
 public static class BrotliAssetDecoder
 {
+    /// <summary>Default maximum decompressed asset size (64 MiB) guarding against decompression bombs.</summary>
+    public const int DefaultMaxDecompressedBytes = 64 * 1024 * 1024;
+
     /// <summary>
-    /// Decompresses a Brotli-encoded buffer into raw bytes.
+    /// Decompresses a Brotli-encoded buffer into raw bytes while enforcing <paramref name="maxDecompressedBytes"/>.
     /// </summary>
     /// <param name="compressed">Brotli-compressed input bytes.</param>
+    /// <param name="maxDecompressedBytes">Maximum allowed decompressed payload size in bytes.</param>
     /// <returns>The decompressed raw bytes.</returns>
-    public static byte[] Decompress(ReadOnlyMemory<byte> compressed)
+    public static byte[] Decompress(ReadOnlyMemory<byte> compressed, int maxDecompressedBytes = DefaultMaxDecompressedBytes)
     {
-        using var input = new MemoryStream(compressed.ToArray(), writable: false);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDecompressedBytes);
+
+        using var input = MemoryMarshal.TryGetArray(compressed, out var segment) && segment.Array is not null
+            ? new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false)
+            : new MemoryStream(compressed.ToArray(), writable: false);
         using var brotli = new BrotliStream(input, CompressionMode.Decompress);
         using var output = new MemoryStream();
-        brotli.CopyTo(output);
-        return output.ToArray();
+
+        var buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
+        try
+        {
+            long total = 0;
+            int read;
+            while ((read = brotli.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += read;
+                if (total > maxDecompressedBytes)
+                {
+                    throw new InvalidDataException($"Decompressed Brotli asset exceeded maximum permitted size of {maxDecompressedBytes} bytes.");
+                }
+
+                output.Write(buffer, 0, read);
+            }
+
+            return output.ToArray();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>

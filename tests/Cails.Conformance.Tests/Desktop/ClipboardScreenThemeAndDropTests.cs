@@ -1,6 +1,7 @@
 using System.Text;
 using Cails.Assets.Providers;
 using Cails.Assets.Providers.Types;
+using Cails.Conformance.Tests.Harness;
 using Cails.Core.Bridge.Hosting;
 using Cails.Core.Bridge.Invocation;
 using Cails.Core.Bridge.Protobuf;
@@ -26,20 +27,28 @@ public sealed class ClipboardScreenThemeAndDropTests
     private const string UnicodeSample = "Hello 🌍 こんにちは 🚀 Привет";
 
     [Fact]
-    public async Task ClipboardRoundTripsUnicodeEmojiAndCjkAcrossMockWindowsAndMacOS()
+    public async Task MockClipboardRoundTripsUnicodeEmojiAndCjk()
     {
         await using var mockHost = new MockPlatformHost();
         await mockHost.Clipboard.SetTextAsync(UnicodeSample);
         Assert.Equal(UnicodeSample, await mockHost.Clipboard.GetTextAsync());
         await mockHost.Clipboard.ClearAsync();
         Assert.Null(await mockHost.Clipboard.GetTextAsync());
+    }
 
+    [WindowsOnlyFact]
+    public async Task WindowsClipboardRoundTripsUnicodeEmojiAndCjk()
+    {
         var winClipboard = new WindowsClipboardService();
         await winClipboard.SetTextAsync(UnicodeSample);
         Assert.Equal(UnicodeSample, await winClipboard.GetTextAsync());
         await winClipboard.ClearAsync();
         Assert.Null(await winClipboard.GetTextAsync());
+    }
 
+    [MacOSOnlyFact]
+    public async Task MacOSClipboardRoundTripsUnicodeEmojiAndCjk()
+    {
         var macClipboard = new MacOSClipboardService();
         await macClipboard.SetTextAsync(UnicodeSample);
         Assert.Equal(UnicodeSample, await macClipboard.GetTextAsync());
@@ -48,21 +57,51 @@ public sealed class ClipboardScreenThemeAndDropTests
     }
 
     [Fact]
-    public void ScreenServicesReturnValidPrimaryAndMonitorListsAcrossBackends()
+    public void MockScreenServiceReturnsValidPrimaryAndMonitorList()
     {
         var mockScreens = new MockPlatformHost().Screens;
-        var winScreens = new WindowsScreenService();
-        var macScreens = new MacOSScreenService();
+        var all = mockScreens.GetAll();
+        Assert.NotEmpty(all);
+        var primary = mockScreens.GetPrimary();
+        Assert.True(primary.IsPrimary);
+        Assert.True(primary.Bounds.Width > 0 && primary.Bounds.Height > 0);
+        Assert.True(primary.WorkArea.Width > 0 && primary.WorkArea.Height > 0);
+        Assert.True(primary.ScaleFactor >= 1.0);
+    }
 
-        foreach (var service in new[] { mockScreens, winScreens, macScreens })
+    [WindowsOnlyFact]
+    public void WindowsScreenServiceReturnsValidPrimaryAndMonitorList()
+    {
+        var winScreens = new WindowsScreenService();
+        var primary = winScreens.GetPrimary();
+        Assert.True(primary.IsPrimary && primary.Bounds.Width > 0 && primary.ScaleFactor >= 1.0);
+    }
+
+    [MacOSOnlyFact]
+    public void MacOSScreenServiceReturnsValidPrimaryAndMonitorList()
+    {
+        var macScreens = new MacOSScreenService();
+        var primary = macScreens.GetPrimary();
+        Assert.True(primary.IsPrimary && primary.Bounds.Width > 0 && primary.ScaleFactor >= 1.0);
+    }
+
+    [Fact]
+    public async Task OffOsClipboardAndScreenServicesThrowPlatformNotSupportedException()
+    {
+        if (!OperatingSystem.IsWindows())
         {
-            var all = service.GetAll();
-            Assert.NotEmpty(all);
-            var primary = service.GetPrimary();
-            Assert.True(primary.IsPrimary);
-            Assert.True(primary.Bounds.Width > 0 && primary.Bounds.Height > 0);
-            Assert.True(primary.WorkArea.Width > 0 && primary.WorkArea.Height > 0);
-            Assert.True(primary.ScaleFactor >= 1.0);
+            var winClip = new WindowsClipboardService();
+            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => winClip.GetTextAsync().AsTask());
+            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => winClip.SetTextAsync("x").AsTask());
+            Assert.Throws<PlatformNotSupportedException>(() => new WindowsScreenService().GetAll());
+        }
+
+        if (!OperatingSystem.IsMacOS())
+        {
+            var macClip = new MacOSClipboardService();
+            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => macClip.GetTextAsync().AsTask());
+            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => macClip.SetTextAsync("x").AsTask());
+            Assert.Throws<PlatformNotSupportedException>(() => new MacOSScreenService().GetAll());
         }
     }
 

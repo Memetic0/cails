@@ -628,7 +628,7 @@ export class CatalogService {
   static countAsync(max: number, options?: CallOptions): AsyncIterable<number> {
     const w = new ProtoWriter(64);
     if (max !== undefined && max !== null) { writeField_Type_System_Int32(w, 1, max); }
-    return serverStream<number>("/CatalogService/CountAsync", w.finish(), (r: ProtoReader): number => { let res: unknown = undefined; let t = r.nextTag(); while (t) { if (t[0] === 1) { res = readField_Type_System_Int32(r); } else { r.skipField(t[1]); } t = r.nextTag(); } return res as number; }, options);
+    return serverStream<number>("/CatalogService/CountAsync", w.finish(), (r: ProtoReader): number => { let res: unknown = 0; let t = r.nextTag(); while (t) { if (t[0] === 1) { res = readField_Type_System_Int32(r); } else { r.skipField(t[1]); } t = r.nextTag(); } return res as number; }, options);
   }
 
 }

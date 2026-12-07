@@ -97,4 +97,10 @@ internal static unsafe partial class LinuxGtkInterop
     [LibraryImport(Lib, EntryPoint = "cails_gtk_window_close")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     internal static partial void Close(nint handle);
+
+    [LibraryImport(Lib, EntryPoint = "cails_gtk_window_set_event_callback")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    internal static partial void SetWindowEventCallback(
+        nint handle,
+        delegate* unmanaged[Cdecl]<nint, int, int, int, int, int, void> eventCb);
 }

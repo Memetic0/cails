@@ -23,8 +23,8 @@
     "access": "public"
   },
   "scripts": {
-    "build:bootstrap": "bun build src/bootstrap.ts --minify --target=browser --format=iife --outfile=bundle/cails-runtime.iife.js && bun build src/index.ts --target=browser --format=esm --outfile=dist/index.js",
-    "build:dist": "bun build src/index.ts --target=browser --format=esm --outfile=dist/index.js",
+    "build:bootstrap": "bun build src/bootstrap.ts --minify --target=browser --format=iife --outfile=bundle/cails-runtime.iife.js && bun build src/index.ts --target=browser --format=esm --outfile=dist/index.js && bun scripts/bundle-dts.mjs",
+    "build:dist": "bun build src/index.ts --target=browser --format=esm --outfile=dist/index.js && bun scripts/bundle-dts.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --ignoreConfig --noEmit --strict --skipLibCheck --target ES2022 --lib ES2022,DOM dist/index.d.ts",
     "test": "bun test"
   }

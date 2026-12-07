@@ -38,22 +38,11 @@ internal static class WebView2EventAdapter
         }
     }
 
-    internal static unsafe void HandleNavigationStarting(WindowsWebViewHandle owner, nint argsPtr, bool freeStrings)
-    {
-        if (argsPtr == 0) { return; }
-        var vtbl = *(nint**)argsPtr;
-        var getUri = (delegate* unmanaged[Stdcall]<nint, nint*, int>)vtbl[3];
-        var putCancel = (delegate* unmanaged[Stdcall]<nint, int, int>)vtbl[8];
+    internal static void HandleNavigationStarting(WindowsWebViewHandle owner, nint argsPtr, bool freeStrings, bool isMainFrame = true)
+        => WebView2NavigationHandlers.HandleNavigationStarting(owner, argsPtr, freeStrings, isMainFrame);
 
-        nint uriPtr = 0;
-        if (getUri(argsPtr, &uriPtr) != 0) { return; }
-        var uriRaw = ConsumeComString(uriPtr, freeStrings);
-        var target = Uri.TryCreate(uriRaw, UriKind.Absolute, out var parsed) ? parsed : FailClosedOrigin;
-        if (owner.RaiseNavigationStartingFromNative(target))
-        {
-            _ = putCancel(argsPtr, 1);
-        }
-    }
+    internal static void HandleNewWindowRequested(WindowsWebViewHandle owner, nint argsPtr, bool freeStrings)
+        => WebView2NavigationHandlers.HandleNewWindowRequested(owner, argsPtr, freeStrings);
 
     internal static unsafe void HandleWebMessageReceived(WindowsWebViewHandle owner, nint argsPtr, bool freeStrings)
     {

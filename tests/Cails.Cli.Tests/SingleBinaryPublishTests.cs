@@ -1,13 +1,15 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using Cails.Cli.Parsing;
 using Cails.Cli.Tests.Helpers;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Cails.Cli.Tests;
 
 [Collection("DotNetBuildSerial")]
-public sealed class SingleBinaryPublishTests
+public sealed class SingleBinaryPublishTests(ITestOutputHelper output)
 {
     private const long MaxNativeAotBinaryBytes = 18L * 1024 * 1024;
     private const double MaxColdStartupMs = 120.0;
@@ -29,22 +31,15 @@ public sealed class SingleBinaryPublishTests
                 stdout, stderr);
             Assert.Equal(0, initRc);
 
-            // Replace frontend build script with a fast zero-network generator writing dist/index.html + hashed chunk
-            // so bare `dotnet publish -c Release` exercises CailsBuildFrontend -> CailsEmbedFrontendAssets end-to-end (G-P7.T1.S3).
+            // Install the real react-ts frontend dependencies via offline Bun cache so bare `dotnet publish -c Release`
+            // executes the real CailsPreCompileBindingsForFrontend -> CailsBuildFrontend (tsc + vite build) -> CailsEmbedFrontendAssets pipeline.
             var frontendDir = Path.Combine(tempRoot, "frontend");
-            Directory.CreateDirectory(Path.Combine(frontendDir, "node_modules"));
-            File.WriteAllText(
-                Path.Combine(frontendDir, "package.json"),
-                """
-                {
-                  "name": "aot-sample-ui",
-                  "private": true,
-                  "scripts": {
-                    "build": "bun -e \"const fs=require('fs'); fs.mkdirSync('dist/assets',{recursive:true}); fs.writeFileSync('dist/index.html','<!doctype html><html><body><h1>AotSample Embedded</h1><script type=module src=/assets/app-1234abcd.js></script></body></html>'); fs.writeFileSync('dist/assets/app-1234abcd.js','console.log(42);');\""
-                  }
-                }
-                """);
-            File.WriteAllText(Path.Combine(frontendDir, "bun.lock"), string.Empty);
+            var bunEnv = CliTestHarness.CreateOfflineBunEnvironment();
+            var installArgs = CliTestHarness.HasOfflineBunCache()
+                ? "install --offline --backend=copyfile"
+                : "install";
+            var (instRc, instOut, instErr) = await CliTestHarness.RunProcessAsync("bun", installArgs, frontendDir, bunEnv);
+            Assert.True(instRc == 0, $"Offline bun install failed:\n{instOut}\n{instErr}");
 
             var distDir = Path.Combine(frontendDir, "dist");
             if (Directory.Exists(distDir)) { Directory.Delete(distDir, recursive: true); }
@@ -57,25 +52,33 @@ public sealed class SingleBinaryPublishTests
             var publishArgs =
                 $"publish \"{csproj}\" -c Release -r {rid} --self-contained true -p:CailsPublishMode=aot -p:TreatWarningsAsErrors=true -o \"{publishOut}\"{cfgArg}";
 
-            var (pubRc, pubOut, pubErr) = await CliTestHarness.RunProcessAsync("dotnet", publishArgs, tempRoot, timeoutMs: 240_000);
+            var (pubRc, pubOut, pubErr) = await CliTestHarness.RunProcessAsync("dotnet", publishArgs, tempRoot, bunEnv, timeoutMs: 240_000);
             Assert.True(pubRc == 0, $"NativeAOT publish failed:\n{pubOut}\n{pubErr}");
-            Assert.True(File.Exists(Path.Combine(distDir, "index.html")), "Expected bare dotnet publish -c Release to auto-build frontend dist/index.html.");
+            Assert.True(File.Exists(Path.Combine(distDir, "index.html")), "Expected bare dotnet publish -c Release to auto-build real react-ts dist/index.html.");
+            Assert.True(Directory.EnumerateFiles(Path.Combine(distDir, "assets"), "*.js").Any(), "Expected Vite-bundled JS chunk under dist/assets.");
 
             var exeName = OperatingSystem.IsWindows() ? "AotSample.exe" : "AotSample";
             var exePath = Path.Combine(publishOut, exeName);
             Assert.True(File.Exists(exePath), $"Expected NativeAOT executable at '{exePath}'.");
 
             var binaryBytes = new FileInfo(exePath).Length;
+            output.WriteLine($"NativeAOT binary size: {binaryBytes / (1024.0 * 1024.0):F2} MB ({binaryBytes:N0} bytes)");
             Assert.True(
                 binaryBytes <= MaxNativeAotBinaryBytes,
                 $"Stripped NativeAOT binary size {binaryBytes / (1024.0 * 1024.0):F2} MB exceeded 18 MB budget.");
 
-            // Copy ONLY the standalone binary to an empty directory (zero wwwroot, zero .dlls) and verify (G-P7.T1.S4, G-P7.T2.S1, G-P7.T2.S3)
+            // Published NativeAOT binary must NOT embed compile-time TypeScript binding source strings.
+            var exeData = File.ReadAllBytes(exePath);
+            var marker = "Cails.Binding:GreetService.ts"u8;
+            Assert.Equal(-1, exeData.AsSpan().IndexOf(marker));
+
+            // Copy ONLY the standalone binary to an empty directory (zero wwwroot, zero .dlls) and verify cold launch.
             var isolatedExe = Path.Combine(isolatedDir, exeName);
             File.Copy(exePath, isolatedExe, overwrite: true);
             Assert.Single(Directory.GetFileSystemEntries(isolatedDir));
 
-            var fastestMs = double.MaxValue;
+            double? coldFirstRunMs = null;
+            var warmBestMs = double.MaxValue;
             for (var i = 0; i < 3; i++)
             {
                 var sw = Stopwatch.StartNew();
@@ -85,12 +88,15 @@ public sealed class SingleBinaryPublishTests
                 Assert.True(runRc == 0, $"Isolated NativeAOT run {i} failed:\n{runOut}\n{runErr}");
                 Assert.Contains("AotSample smoke verify OK", runOut, StringComparison.Ordinal);
                 Assert.Contains("assets=embedded", runOut, StringComparison.Ordinal);
-                fastestMs = Math.Min(fastestMs, sw.Elapsed.TotalMilliseconds);
+
+                if (i == 0) { coldFirstRunMs = sw.Elapsed.TotalMilliseconds; }
+                else { warmBestMs = Math.Min(warmBestMs, sw.Elapsed.TotalMilliseconds); }
             }
 
+            output.WriteLine($"NativeAOT launch-to-ready: cold first run = {coldFirstRunMs:F1} ms, warm best = {warmBestMs:F1} ms");
             Assert.True(
-                fastestMs <= MaxColdStartupMs,
-                $"Cold NativeAOT launch-to-ready {fastestMs:F1} ms exceeded {MaxColdStartupMs:F0} ms budget.");
+                coldFirstRunMs <= MaxColdStartupMs,
+                $"Cold first-run NativeAOT launch-to-ready {coldFirstRunMs:F1} ms exceeded {MaxColdStartupMs:F0} ms budget.");
         }
         finally
         {

@@ -62,7 +62,11 @@ export class MediatorClient {
     const bucket = this.listeners.get(topic);
     if (!bucket) { return; }
     for (const listener of Array.from(bucket)) {
-      listener(payloadBytes);
+      try {
+        listener(payloadBytes);
+      } catch {
+        // Isolate subscriber faults so remaining listeners still receive the notification.
+      }
     }
   }
 }
